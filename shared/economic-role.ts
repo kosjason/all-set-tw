@@ -572,6 +572,11 @@ export interface ActivityMonthSummary {
   incompleteReasons: ActivitySummaryIncompleteReason[];
   /** 此月份計入的活動筆數（不含重複、不計入與投資交易明細）。 */
   activityCount: number;
+  /**
+   * 這個月還沒有完整資料的來源（資料起點晚於當月第 {@link SOURCE_COVERAGE_GRACE_DAYS} 天）。
+   * 有值時 incompleteReasons 含 partial_sources。只有 API 會填，純計算不填。
+   */
+  partialSources?: ActivitySourceCoverage[];
   /** 發票與刷卡／銀行交易的去重結果（依發票日期歸月）。 */
   dedupe: InvoiceDedupeCounts;
 }
@@ -582,15 +587,60 @@ export interface ActivityMonthSummary {
  * - classification_unavailable：分類規則載入失敗，角色只能依正負推導。
  * - role_overrides_unavailable：使用者 override 載入失敗，未套用。
  * - own_accounts_unavailable：「我的其他帳戶」載入失敗，互轉未排除。
+ * - partial_sources：有資料來源從這個月中以後才有資料（例如較晚接上的銀行），收支偏低。
  */
 export const ACTIVITY_SUMMARY_INCOMPLETE_REASONS = [
   "missing_exchange_rates",
   "classification_unavailable",
   "role_overrides_unavailable",
   "own_accounts_unavailable",
+  "partial_sources",
 ] as const;
 export type ActivitySummaryIncompleteReason =
   (typeof ACTIVITY_SUMMARY_INCOMPLETE_REASONS)[number];
+
+/** 資料來源的資料起點（最早一筆交易或發票的日期，YYYY-MM-DD）。 */
+export interface ActivitySourceCoverage {
+  connectorId: string;
+  since: string;
+}
+
+/**
+ * 資料起點落在當月前幾天內仍視為涵蓋整月：存款帳戶可能月初幾天沒有交易，
+ * 最早一筆交易會比實際的同步起點晚幾天。
+ */
+export const SOURCE_COVERAGE_GRACE_DAYS = 7;
+
+/** 這個月還沒有完整資料的來源：資料起點晚於當月第 {@link SOURCE_COVERAGE_GRACE_DAYS} 天。 */
+export function partialSourcesForMonth(
+  month: string,
+  coverage: readonly ActivitySourceCoverage[],
+) {
+  const cutoff = `${month}-${String(SOURCE_COVERAGE_GRACE_DAYS).padStart(2, "0")}`;
+  return coverage.filter((source) => source.since > cutoff);
+}
+
+/**
+ * 依各來源的資料起點標示月份是否完整。資料會一直累積，所以不是「最近幾個月才完整」，
+ * 而是看每個來源從哪天開始有資料：較晚接上的來源，之前的月份就少了它的收支。
+ */
+export function withSourceCoverage<T extends ActivityMonthSummary>(
+  summaries: readonly T[],
+  coverage: readonly ActivitySourceCoverage[],
+): T[] {
+  return summaries.map((summary) => {
+    const partialSources = partialSourcesForMonth(summary.month, coverage);
+    if (partialSources.length === 0) return { ...summary, partialSources };
+    return {
+      ...summary,
+      partialSources,
+      complete: false,
+      incompleteReasons: summary.incompleteReasons.includes("partial_sources")
+        ? summary.incompleteReasons
+        : [...summary.incompleteReasons, "partial_sources"],
+    };
+  });
+}
 
 export type SummaryActivity = Pick<
   ActivityItem,

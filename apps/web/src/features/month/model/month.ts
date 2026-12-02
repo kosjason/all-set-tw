@@ -2,9 +2,11 @@ import {
   compareActivityItems,
   type ActivityItem,
   type ActivityMonthSummary,
+  type ActivitySourceCoverage,
   type CardsSummaryResponse,
 } from "@taiwan-fin-hub/shared";
 import type { SyncJobRow } from "@/data/connectors/types";
+import { partialSourcesText } from "@/data/activity/summary";
 
 /** 卡費提醒只在截止日前 7 天內（含逾期）且尚未繳清時出現。 */
 export const CARD_DUE_REMINDER_DAYS = 7;
@@ -42,12 +44,6 @@ export function recentTransactions(
     .slice(0, limit);
 }
 
-/**
- * 銀行連接器固定同步最近 3 個月（含本月）；更早的月份只剩發票或零星卡片資料，
- * 收入與消費都不完整，不能畫成「超支」。
- */
-export const BANK_SYNC_WINDOW_MONTHS = 3;
-
 export interface MonthTrendPoint {
   month: string;
   income: number;
@@ -57,29 +53,22 @@ export interface MonthTrendPoint {
   /** 早於第一個有活動的月份（或 API 沒回傳），不能當成 0。 */
   noData: boolean;
   incomplete: boolean;
-  /** 早於銀行同步範圍：只有部分資料，不顯示長條與金額。 */
-  outsideSyncWindow: boolean;
+  /**
+   * 這個月還沒有完整資料的來源（例如較晚接上的銀行）：收支偏低、可能誤顯示超支，
+   * 不顯示長條與金額。來自 summary API。
+   */
+  partialSources: ActivitySourceCoverage[];
 }
 
 function hasActivity(summary: ActivityMonthSummary) {
   return summary.activityCount > 0 || summary.duplicateExcluded > 0;
 }
 
-function shiftMonth(month: string, delta: number) {
-  const [year, monthNumber] = month.split("-").map(Number);
-  const date = new Date(Date.UTC(year!, monthNumber! - 1 + delta, 1));
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-
-/** 近 6 月「收入／消費」趨勢；數字直接取自 summary。 */
+/** 近 6 月「收入／消費」趨勢；數字與資料完整度直接取自 summary。 */
 export function buildMonthTrend(
   summaries: readonly ActivityMonthSummary[],
   months: readonly string[],
-  currentMonth: string = months.at(-1) ?? "",
 ): MonthTrendPoint[] {
-  const firstSyncedMonth = currentMonth
-    ? shiftMonth(currentMonth, -(BANK_SYNC_WINDOW_MONTHS - 1))
-    : "";
   const byMonth = new Map(summaries.map((summary) => [summary.month, summary]));
   const firstActive = summaries
     .filter(hasActivity)
@@ -94,9 +83,26 @@ export function buildMonthTrend(
       saved: summary?.saved ?? 0,
       noData: !summary || firstActive == null || month < firstActive,
       incomplete: Boolean(summary && !summary.complete),
-      outsideSyncWindow: Boolean(firstSyncedMonth) && month < firstSyncedMonth,
+      partialSources: summary?.partialSources ?? [],
     };
   });
+}
+
+/**
+ * 趨勢圖下方的說明：哪些月份因為哪個來源較晚接上而不完整。依來源合併月份，
+ * 例如「7、8 月：中國信託 2026/8/13 起才有資料，收支偏低，不顯示金額。」
+ */
+export function partialMonthsNote(points: readonly MonthTrendPoint[]) {
+  const groups = new Map<string, string[]>();
+  for (const point of points) {
+    if (point.noData || point.partialSources.length === 0) continue;
+    const text = partialSourcesText(point.partialSources);
+    groups.set(text, [...(groups.get(text) ?? []), point.month]);
+  }
+  return [...groups].map(
+    ([text, months]) =>
+      `${months.map((month) => Number(month.slice(5))).join("、")} 月：${text}，收支偏低，不顯示金額。`,
+  );
 }
 
 /** 長條高度百分比；0 或負數不畫出最小高度的假長條。 */

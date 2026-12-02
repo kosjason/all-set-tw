@@ -159,7 +159,7 @@
     ),
   );
   const trend = $derived(
-    buildMonthTrend($summaries.data?.months ?? [], months, currentMonth),
+    buildMonthTrend($summaries.data?.months ?? [], months),
   );
   const recent = $derived(recentTransactions($monthItems.data?.items ?? []));
   const dedupe = $derived(monthDedupeCounts(summary));

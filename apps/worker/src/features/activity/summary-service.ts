@@ -12,6 +12,7 @@ import {
   matchInvoicesToTransactions,
   resolveInvoiceDedupe,
   summarizeActivityMonths,
+  withSourceCoverage,
   taipeiDay,
   type ActivityItem,
   type ActivitySourceRecord,
@@ -28,7 +29,10 @@ import { getInvoicesRange } from "../invoices/service";
 import { getInvestmentTransactionsRange } from "../investments/service";
 import { getExchangeRates } from "../exchange-rates/service";
 import { loadActivityRoleOverrides } from "../activity-roles/service";
-import { listInvoiceTransactionPreferences } from "./repository";
+import {
+  listInvoiceTransactionPreferences,
+  listSourceCoverage,
+} from "./repository";
 import { annotateActivityItems } from "../merchants/annotate";
 import { listCashExpensesInRange } from "../cash-expenses/repository";
 import { hasPaidInCashMerchant } from "../merchants/repository";
@@ -237,12 +241,29 @@ export async function getRoleActivitiesForMonths(
   return { items, dataIssues };
 }
 
+/** 月 summary，並依各資料來源的資料起點標示不完整的月份。 */
+export async function summarizeMonthsWithCoverage(
+  db: D1Database,
+  ...args: Parameters<typeof summarizeActivityMonths>
+) {
+  return withSourceCoverage(
+    summarizeActivityMonths(...args),
+    await listSourceCoverage(db),
+  );
+}
+
 export async function getActivitySummary(db: D1Database, months: string[]) {
   const { items, rates, dataIssues } = await loadRoleActivities(db, months, {
     includeTrades: false,
   });
   return {
-    months: summarizeActivityMonths(items, months, rates, dataIssues),
+    months: await summarizeMonthsWithCoverage(
+      db,
+      items,
+      months,
+      rates,
+      dataIssues,
+    ),
   };
 }
 
@@ -250,7 +271,13 @@ export async function getActivityMonth(db: D1Database, month: string) {
   const { items, rates, dataIssues } = await loadRoleActivities(db, [month], {
     includeTrades: true,
   });
-  const [summary] = summarizeActivityMonths(items, [month], rates, dataIssues);
+  const [summary] = await summarizeMonthsWithCoverage(
+    db,
+    items,
+    [month],
+    rates,
+    dataIssues,
+  );
   return { month, items: items satisfies ActivityItem[], summary };
 }
 
@@ -269,7 +296,13 @@ export async function getActivitySources(
 ) {
   const { items, invoices, invoiceMatches, rates, dataIssues } =
     await loadRoleActivities(db, [month], { includeTrades: false });
-  const [summary] = summarizeActivityMonths(items, [month], rates, dataIssues);
+  const [summary] = await summarizeMonthsWithCoverage(
+    db,
+    items,
+    [month],
+    rates,
+    dataIssues,
+  );
   const invoiceById = new Map(invoices.map((invoice) => [invoice.id, invoice]));
   const sourceCounts: Record<ActivitySourceView, number> = {
     bank: 0,

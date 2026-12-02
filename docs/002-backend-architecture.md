@@ -647,7 +647,12 @@ id → 消費淨額，未分類為 `other`、使用者自訂分類歸入 `misc`�
 `missingCurrencies`。`incompleteReasons` 列出不完整的原因，有任何原因時 `complete = false`：
 `missing_exchange_rates`（缺匯率）、`classification_unavailable`（分類規則載入失敗，角色只能依正負）、
 `role_overrides_unavailable`（override 載入失敗，未套用）、`own_accounts_unavailable`（自有帳戶載入
-失敗）。資料載入問題套用到該次查詢的所有月份；`bank/service.ts` 的 `loadBankRange` 回報這些問題，
+失敗）、`partial_sources`（有資料來源從月中以後才有資料）。資料載入問題套用到該次查詢的所有月份；
+`partial_sources` 則逐月判斷：各來源的資料起點取最早一筆銀行／信用卡交易或電子發票的日期
+（`listSourceCoverage`），起點晚於當月第 7 天（`SOURCE_COVERAGE_GRACE_DAYS`，存款帳戶月初可能沒有交易）
+的來源列在該月的 `partialSources`。資料會一直累積，所以不是「最近幾個月才完整」，而是看較晚接上的
+來源之前的月份。summary、單月活動、來源分頁與匯出都套用（`summarizeMonthsWithCoverage`）；
+`bank/service.ts` 的 `loadBankRange` 回報這些問題，
 `GET /api/bank` 維持原本的回應形狀。沒有角色欄位的舊項目沿用既有口徑（不計入者視為移轉，
 其餘依正負）。淨流入不作為主要數字，也不計算預算。
 

@@ -2,13 +2,16 @@ import {
   activityDateKey,
   categoryLabel,
   isCashPaidInvoice,
-  summarizeActivityMonths,
   UNCATEGORIZED_CATEGORY_ID,
   type ActivityExportItem,
   type ActivityExportResponse,
   type ActivityItem,
 } from "@taiwan-fin-hub/shared";
-import { loadRoleActivities, monthsBetween } from "./summary-service";
+import {
+  loadRoleActivities,
+  monthsBetween,
+  summarizeMonthsWithCoverage,
+} from "./summary-service";
 
 /**
  * 帳號、卡號與交易序號只保留末四碼：分段的卡號（4-4-4-x）與 5 碼以上的連續數字
@@ -109,7 +112,13 @@ export async function exportActivity(
     to,
     currency: "TWD",
     generatedAt: now.toISOString(),
-    months: summarizeActivityMonths(items, months, rates, dataIssues),
+    months: await summarizeMonthsWithCoverage(
+      db,
+      items,
+      months,
+      rates,
+      dataIssues,
+    ),
     items: items
       .filter((item) => !item.duplicateOf)
       .map((item) => toActivityExportItem(item, rates))

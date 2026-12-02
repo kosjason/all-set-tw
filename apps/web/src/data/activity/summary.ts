@@ -1,3 +1,8 @@
+import {
+  connectorCatalog,
+  isConnectorId,
+  type ActivitySourceCoverage,
+} from "@taiwan-fin-hub/shared";
 import type {
   ActivityMonthSummary,
   ActivitySummaryIncompleteReason,
@@ -81,6 +86,7 @@ const INCOMPLETE_REASON_LABELS: Record<
   classification_unavailable: "分類規則無法載入，只能依金額正負判斷",
   role_overrides_unavailable: "你手動指定的角色無法載入，暫未套用",
   own_accounts_unavailable: "「我的其他帳戶」無法載入，互轉可能被算進收支",
+  partial_sources: "有資料來源從這個月中以後才有資料，收支偏低",
 };
 
 /** summary 不完整的中文原因；complete 時為空陣列。 */
@@ -93,6 +99,31 @@ export function activitySummaryIncompleteLabels(
       ? summary.missingCurrencies.length
         ? `缺少 ${summary.missingCurrencies.join("、")} 匯率，這些外幣未計入`
         : "缺少部分外幣匯率，這些外幣未計入"
-      : INCOMPLETE_REASON_LABELS[reason],
+      : reason === "partial_sources" && summary.partialSources?.length
+        ? `${partialSourcesText(summary.partialSources)}，這個月的收支偏低`
+        : INCOMPLETE_REASON_LABELS[reason],
   );
+}
+
+/** 資料來源名稱（例如「中國信託」）；不認得的代號原樣顯示。 */
+export function sourceTitle(connectorId: string) {
+  return isConnectorId(connectorId)
+    ? connectorCatalog[connectorId].title
+    : connectorId;
+}
+
+/** 「2026/8/13」。 */
+function shortDate(date: string) {
+  const [year, month, day] = date.split("-");
+  return `${year}/${Number(month)}/${Number(day)}`;
+}
+
+/** 單一月份缺哪些來源的說明，例如「中國信託 2026/8/13 起才有資料」。 */
+export function partialSourcesText(sources: readonly ActivitySourceCoverage[]) {
+  return sources
+    .map(
+      (source) =>
+        `${sourceTitle(source.connectorId)} ${shortDate(source.since)} 起才有資料`,
+    )
+    .join("、");
 }

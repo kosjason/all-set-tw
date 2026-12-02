@@ -202,7 +202,9 @@ describe("foreign-currency invoices through the API", () => {
     expect(items.get("lone-fee")?.foreignFeeOf).toBeUndefined();
     // 只計刷卡與費用，發票全部視為重複。
     expect(summary.spending).toBe(356 + 6 + 483 + 7 + 3);
-    expect(summary.complete).toBe(true);
+    // 匯率齊全（資料從 7/8 才開始，7 月另以 partial_sources 標示不完整）。
+    expect(summary.missingCurrencies).toEqual([]);
+    expect(summary.incompleteReasons).not.toContain("missing_exchange_rates");
     expect(summary.dedupe).toEqual({
       invoicesMerged: 2,
       invoicesUnmatched: 0,

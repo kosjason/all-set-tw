@@ -15,6 +15,7 @@ import {
   categoryTransactionsQuery,
   latestSyncSuccess,
   monthTransactionsQuery,
+  partialMonthsNote,
   pendingBanner,
   recentTransactions,
 } from "./month";
@@ -62,12 +63,16 @@ describe("month page model", () => {
   });
 
   it("builds the six-month income / spending trend from summaries", () => {
+    const partial = [{ connectorId: "ctbc", since: "2026-08-13" }];
     const trend = buildMonthTrend(
       [
         summaryFixture("2026-06", {
           spending: 20000,
           saved: -20000,
           activityCount: 2,
+          complete: false,
+          incompleteReasons: ["partial_sources"],
+          partialSources: partial,
         }),
         summaryFixture("2026-08", {
           income: 28000,
@@ -84,7 +89,6 @@ describe("month page model", () => {
         }),
       ],
       ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09"],
-      "2026-09",
     );
     expect(trend.map((point) => point.month)).toEqual([
       "2026-05",
@@ -95,13 +99,10 @@ describe("month page model", () => {
     ]);
     // 早於第一個有活動的月份沒有資料。
     expect(trend[0]).toMatchObject({ noData: true });
-    // 6 月在銀行同步範圍（7–9 月）之外，只有部分資料，不能當成超支。
-    expect(trend[1]).toMatchObject({
-      noData: false,
-      outsideSyncWindow: true,
-    });
-    // 7 月在同步範圍內但沒有 summary。
-    expect(trend[2]).toMatchObject({ outsideSyncWindow: false, income: 0 });
+    // 6 月有來源較晚才接上：只有部分資料，不能當成超支。
+    expect(trend[1]).toMatchObject({ noData: false, partialSources: partial });
+    // 7 月沒有 summary，也沒有不完整的來源。
+    expect(trend[2]).toMatchObject({ partialSources: [], income: 0 });
     expect(trend[3]).toEqual({
       month: "2026-08",
       income: 28000,
@@ -109,15 +110,38 @@ describe("month page model", () => {
       saved: -2000,
       noData: false,
       incomplete: false,
-      outsideSyncWindow: false,
+      partialSources: [],
     });
     expect(trend[4]).toMatchObject({
       income: 35000,
       spending: 20000,
       saved: 15000,
       incomplete: true,
-      outsideSyncWindow: false,
+      partialSources: [],
     });
+  });
+
+  it("explains which source started late, grouping months", () => {
+    const partial = [{ connectorId: "ctbc", since: "2026-08-13" }];
+    const point = (month: string, partialSources = partial) => ({
+      month,
+      income: 1,
+      spending: 1,
+      saved: 0,
+      noData: false,
+      incomplete: true,
+      partialSources,
+    });
+    expect(
+      partialMonthsNote([
+        { ...point("2026-06"), noData: true },
+        point("2026-07"),
+        point("2026-08"),
+        point("2026-09", []),
+      ]),
+    ).toEqual([
+      "7、8 月：中國信託銀行 2026/8/13 起才有資料，收支偏低，不顯示金額。",
+    ]);
   });
 
   it("finds the latest successful sync", () => {

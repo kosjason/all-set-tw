@@ -20,6 +20,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import {
   lateInvoiceMerchantLearning,
+  type ActivitySourceCoverage,
   type InvoiceTransactionPreference,
 } from "@taiwan-fin-hub/shared";
 
@@ -239,4 +240,28 @@ export async function upsertInvoiceTransactionPreference(
       },
     })
     .run();
+}
+
+/**
+ * 各資料來源的資料起點：銀行與信用卡為最早一筆交易日，電子發票為最早一張發票日。
+ * 用來標示接上某個來源之前的月份收支不完整。
+ */
+export async function listSourceCoverage(
+  db: D1Database,
+): Promise<ActivitySourceCoverage[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT connector_id AS connectorId,
+              MIN(substr(COALESCE(posted_date, authorized_at), 1, 10)) AS since
+         FROM bank_transactions
+        WHERE COALESCE(posted_date, authorized_at) IS NOT NULL
+        GROUP BY connector_id
+       UNION ALL
+       SELECT 'einvoice', MIN(substr(invoice_date, 1, 10))
+         FROM invoices
+        WHERE invoice_date IS NOT NULL
+       HAVING COUNT(*) > 0`,
+    )
+    .all<ActivitySourceCoverage>();
+  return results.filter((row) => /^\d{4}-\d{2}-\d{2}$/u.test(row.since));
 }
