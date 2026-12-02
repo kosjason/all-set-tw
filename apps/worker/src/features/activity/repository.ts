@@ -20,6 +20,8 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import {
   lateInvoiceMerchantLearning,
+  normalizeSourceCoverage,
+  type ActivitySourceCoverage,
   type InvoiceTransactionPreference,
 } from "@taiwan-fin-hub/shared";
 
@@ -239,4 +241,43 @@ export async function upsertInvoiceTransactionPreference(
       },
     })
     .run();
+}
+
+/** 台北日期：帶時區（Z 或 ±hh:mm）的時間戳先換算，日期或本地時間直接取前 10 碼。 */
+function taipeiDaySql(column: string) {
+  return `CASE WHEN length(${column}) > 10
+      AND (${column} LIKE '%Z' OR substr(${column}, -6, 1) IN ('+', '-'))
+    THEN COALESCE(date(${column}, '+8 hours'), substr(${column}, 1, 10))
+    ELSE substr(${column}, 1, 10) END`;
+}
+
+/**
+ * 各資料來源的資料起點：銀行依入帳日（同步範圍以入帳日計；未入帳的用授權日）。入帳日
+ * 一律取前 10 碼（玉山的入帳日帶 .000Z 但其實是台北時間，見 esun connector），只有授權日才換算；
+ * 信用卡與存款分開算（銀行的兩種查詢回溯範圍不同）；電子發票為最早一張發票日。
+ * 用來標示接上某個來源之前的月份收支不完整。
+ */
+export async function listSourceCoverage(
+  db: D1Database,
+): Promise<ActivitySourceCoverage[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT t.connector_id AS connectorId,
+              CASE WHEN a.account_type = 'credit' THEN 'credit' ELSE 'deposit' END AS kind,
+              MIN(CASE WHEN t.posted_date IS NOT NULL THEN substr(t.posted_date, 1, 10)
+                ELSE ${taipeiDaySql("t.authorized_at")} END) AS since
+         FROM bank_transactions t
+         LEFT JOIN bank_accounts a ON a.id = t.account_id
+        WHERE COALESCE(t.posted_date, t.authorized_at) IS NOT NULL
+        GROUP BY t.connector_id, kind
+       UNION ALL
+       SELECT 'einvoice', 'invoice', MIN(${taipeiDaySql("invoice_date")})
+         FROM invoices
+        WHERE invoice_date IS NOT NULL
+       HAVING COUNT(*) > 0`,
+    )
+    .all<ActivitySourceCoverage>();
+  return normalizeSourceCoverage(
+    results.filter((row) => /^\d{4}-\d{2}-\d{2}$/u.test(row.since)),
+  );
 }
