@@ -117,9 +117,8 @@ npm run verify:web
 5. 消費分類排行（水平長條，`data/activity/categories.ts` 的 `buildSpendingCategoryRanking`，每列「emoji 名稱」，
    顏色沿用 `ACTIVITY_CATEGORY_COLOR_BY_ID`；9 個分類沒有子類，不需展開）；點選導向交易頁該分類的消費
    （`role=spending&category=`）。
-6. 近 6 個月收入／消費長條，下方文字列出存下來（點選切換月份）。summary 的 `partialSources` 有值的月份
-   （有來源從月中以後才有資料，收支偏低）不畫長條與金額，標「資料不完整」，圖下方說明是哪個來源
-   從哪天起才有資料（`partialMonthsNote`）。
+6. 近 6 個月收入／消費長條，下方文字列出存下來（點選切換月份）。資料來源較晚接上的月份
+   （summary 的 `partial_sources`）照常顯示已有的金額，不標不完整；收支摘要也不列這個原因。
 7. 最近 8 筆交易（去掉已併入其他紀錄的重複項目），主標為商家顯示名稱並列品項與備註，連到交易頁。
 8. 淨資產卡（`data/assets/summary.ts` 的 `calculateAssetSummary`，較上月取自資產走勢），連到資產頁。
 9. 發票對應卡：summary 的 `dedupe`（`InvoiceDedupeCounts`）有任何發票時顯示

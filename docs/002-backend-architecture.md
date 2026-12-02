@@ -651,7 +651,8 @@ id → 消費淨額，未分類為 `other`、使用者自訂分類歸入 `misc`�
 `partial_sources` 則逐月判斷：各來源的資料起點取最早一筆銀行／信用卡交易或電子發票的日期
 （`listSourceCoverage`），起點晚於當月第 7 天（`SOURCE_COVERAGE_GRACE_DAYS`，存款帳戶月初可能沒有交易）
 的來源列在該月的 `partialSources`。資料會一直累積，所以不是「最近幾個月才完整」，而是看較晚接上的
-來源之前的月份。summary、單月活動、來源分頁與匯出都套用（`summarizeMonthsWithCoverage`）；
+來源之前的月份。summary、單月活動、來源分頁與匯出都套用（`summarizeMonthsWithCoverage`），
+前端不顯示這個原因（使用者選擇照常看已有的金額），匯出給 LLM 時仍看得到；
 `bank/service.ts` 的 `loadBankRange` 回報這些問題，
 `GET /api/bank` 維持原本的回應形狀。沒有角色欄位的舊項目沿用既有口徑（不計入者視為移轉，
 其餘依正負）。淨流入不作為主要數字，也不計算預算。

@@ -1,8 +1,3 @@
-import {
-  connectorCatalog,
-  isConnectorId,
-  type ActivitySourceCoverage,
-} from "@taiwan-fin-hub/shared";
 import type {
   ActivityMonthSummary,
   ActivitySummaryIncompleteReason,
@@ -80,56 +75,32 @@ export function activitySummaryExcludedParts(
 }
 
 const INCOMPLETE_REASON_LABELS: Record<
-  Exclude<ActivitySummaryIncompleteReason, "missing_exchange_rates">,
+  Exclude<
+    ActivitySummaryIncompleteReason,
+    "missing_exchange_rates" | "partial_sources"
+  >,
   string
 > = {
   classification_unavailable: "分類規則無法載入，只能依金額正負判斷",
   role_overrides_unavailable: "你手動指定的角色無法載入，暫未套用",
   own_accounts_unavailable: "「我的其他帳戶」無法載入，互轉可能被算進收支",
-  partial_sources: "有資料來源從這個月中以後才有資料，收支偏低",
 };
 
-/** summary 不完整的中文原因；complete 時為空陣列。 */
+/**
+ * summary 不完整的中文原因；complete 時為空陣列。資料來源較晚接上（partial_sources）不列：
+ * 使用者選擇照常看已有的金額（後端仍保留，匯出給 LLM 時看得到）。
+ */
 export function activitySummaryIncompleteLabels(
   summary: ActivityMonthSummary | undefined,
 ): string[] {
   if (!summary || summary.complete) return [];
-  return summary.incompleteReasons.map((reason) =>
-    reason === "missing_exchange_rates"
-      ? summary.missingCurrencies.length
-        ? `缺少 ${summary.missingCurrencies.join("、")} 匯率，這些外幣未計入`
-        : "缺少部分外幣匯率，這些外幣未計入"
-      : reason === "partial_sources" && summary.partialSources?.length
-        ? `${partialSourcesText(summary.partialSources)}，這個月的收支偏低`
+  return summary.incompleteReasons.flatMap((reason) =>
+    reason === "partial_sources"
+      ? []
+      : reason === "missing_exchange_rates"
+        ? summary.missingCurrencies.length
+          ? `缺少 ${summary.missingCurrencies.join("、")} 匯率，這些外幣未計入`
+          : "缺少部分外幣匯率，這些外幣未計入"
         : INCOMPLETE_REASON_LABELS[reason],
   );
-}
-
-/** 資料來源名稱（例如「中國信託」）；不認得的代號原樣顯示。 */
-export function sourceTitle(connectorId: string) {
-  return isConnectorId(connectorId)
-    ? connectorCatalog[connectorId].title
-    : connectorId;
-}
-
-/** 「2026/8/13」。 */
-function shortDate(date: string) {
-  const [year, month, day] = date.split("-");
-  return `${year}/${Number(month)}/${Number(day)}`;
-}
-
-/**
- * 單一月份缺哪些來源的說明，例如「中國信託銀行信用卡 2026/8/13 以前入帳的交易沒抓到」。
- * 銀行以入帳日計：畫面上可能看得到更早日期（交易日）的幾筆，是之後才入帳的。
- */
-export function partialSourcesText(sources: readonly ActivitySourceCoverage[]) {
-  return [
-    ...new Set(
-      sources.map((source) =>
-        source.kind === "invoice"
-          ? `${sourceTitle(source.connectorId)} ${shortDate(source.since)} 以前的發票沒抓到`
-          : `${sourceTitle(source.connectorId)}${source.kind === "credit" ? "信用卡" : source.kind === "deposit" ? "存款" : ""} ${shortDate(source.since)} 以前入帳的交易沒抓到`,
-      ),
-    ),
-  ].join("、");
 }

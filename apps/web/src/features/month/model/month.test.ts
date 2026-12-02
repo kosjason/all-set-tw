@@ -15,7 +15,6 @@ import {
   categoryTransactionsQuery,
   latestSyncSuccess,
   monthTransactionsQuery,
-  partialMonthsNote,
   pendingBanner,
   recentTransactions,
 } from "./month";
@@ -101,10 +100,14 @@ describe("month page model", () => {
     ]);
     // 早於第一個有活動的月份沒有資料。
     expect(trend[0]).toMatchObject({ noData: true });
-    // 6 月有來源較晚才接上：只有部分資料，不能當成超支。
-    expect(trend[1]).toMatchObject({ noData: false, partialSources: partial });
-    // 7 月沒有 summary，也沒有不完整的來源。
-    expect(trend[2]).toMatchObject({ partialSources: [], income: 0 });
+    // 6 月有來源較晚才接上：照常顯示已有的金額，不標 *。
+    expect(trend[1]).toMatchObject({
+      noData: false,
+      incomplete: false,
+      spending: 20000,
+    });
+    // 7 月 API 沒回傳 summary：不能當成 0。
+    expect(trend[2]).toMatchObject({ noData: true, income: 0 });
     expect(trend[3]).toEqual({
       month: "2026-08",
       income: 28000,
@@ -112,40 +115,13 @@ describe("month page model", () => {
       saved: -2000,
       noData: false,
       incomplete: false,
-      partialSources: [],
     });
     expect(trend[4]).toMatchObject({
       income: 35000,
       spending: 20000,
       saved: 15000,
       incomplete: true,
-      partialSources: [],
     });
-  });
-
-  it("explains which source started late, grouping months", () => {
-    const partial = [
-      { connectorId: "ctbc", kind: "credit" as const, since: "2026-08-13" },
-    ];
-    const point = (month: string, partialSources = partial) => ({
-      month,
-      income: 1,
-      spending: 1,
-      saved: 0,
-      noData: false,
-      incomplete: true,
-      partialSources,
-    });
-    expect(
-      partialMonthsNote([
-        { ...point("2026-06"), noData: true },
-        point("2026-07"),
-        point("2026-08"),
-        point("2026-09", []),
-      ]),
-    ).toEqual([
-      "7、8 月：中國信託銀行信用卡 2026/8/13 以前入帳的交易沒抓到，收支偏低，不顯示金額。",
-    ]);
   });
 
   it("finds the latest successful sync", () => {
