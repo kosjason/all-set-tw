@@ -156,11 +156,11 @@ describe("資料起點的邊界（隔離 D1）", () => {
     await db.batch([
       db
         .prepare(
-          "INSERT INTO bank_accounts (id, connector_id, source_id, account_type, created_at, updated_at) VALUES ('dep', 'cathaybk', 'dep', 'savings', ?1, ?1), ('card', 'cathaybk', 'card', 'credit', ?1, ?1)",
+          "INSERT INTO bank_accounts (id, connector_id, source_id, account_type, created_at, updated_at) VALUES ('dep', 'cathaybk', 'dep', 'savings', ?1, ?1), ('card', 'cathaybk', 'card', 'credit', ?1, ?1), ('esun-dep', 'esun', 'esun-dep', 'savings', ?1, ?1)",
         )
         .bind(now),
       ...[
-        // 存款從 6/29、信用卡從 7/9 才有資料：兩者分開算，7 月缺信用卡。
+        // 存款從 6/29、信用卡從 7/9 入帳的交易才有資料：兩者分開算。
         ["d1", "dep", "2026-06-29T21:21:21", null],
         ["c1", "card", "2026-07-09", null],
         // 授權日較早、入帳日才是同步範圍的依據。
@@ -172,6 +172,18 @@ describe("資料起點的邊界（隔離 D1）", () => {
           )
           .bind(id, account, posted, authorized, now),
       ),
+      // 玉山的入帳日帶 .000Z 但其實是台北時間：不能加 8 小時變成 8/1。
+      db
+        .prepare(
+          "INSERT INTO bank_transactions (id, connector_id, account_id, source_id, posted_date, authorized_at, amount, currency, description, created_at, updated_at) VALUES ('e1', 'esun', 'esun-dep', 'e1', '2026-07-31T16:25:47.000Z', '2026-07-31T16:25:47+08:00', -100, 'TWD', '測試商店', ?1, ?1)",
+        )
+        .bind(now),
+      // 只有授權日（未入帳）時才換算台北日期：UTC 7/1 18:00 是台北 7/2。
+      db
+        .prepare(
+          "INSERT INTO bank_transactions (id, connector_id, account_id, source_id, posted_date, authorized_at, amount, currency, description, created_at, updated_at) VALUES ('p1', 'cathaybk', 'card', 'p1', NULL, '2026-07-01T18:00:00.000Z', -100, 'TWD', '測試商店', ?1, ?1)",
+        )
+        .bind(now),
       // UTC 8/7 16:30 是台北 8/8。
       db
         .prepare(
@@ -189,14 +201,19 @@ describe("資料起點的邊界（隔離 D1）", () => {
       `${a.connectorId}:${a.kind}`.localeCompare(`${b.connectorId}:${b.kind}`),
     );
     expect(coverage).toEqual([
-      { connectorId: "cathaybk", kind: "credit", since: "2026-07-09" },
+      // 7/1 18:00Z 只有授權日的那筆換成台北 7/2，比 7/9 入帳的早。
+      { connectorId: "cathaybk", kind: "credit", since: "2026-07-02" },
       // 沒有時區的本地時間不換算。
       { connectorId: "cathaybk", kind: "deposit", since: "2026-06-29" },
       { connectorId: "einvoice", kind: "invoice", since: "2026-08-08" },
+      // 玉山 7/31 16:25 的 .000Z 仍是 7/31。
+      { connectorId: "esun", kind: "deposit", since: "2026-07-31" },
     ]);
     expect(
-      partialSourcesForMonth("2026-07", coverage).map((source) => source.kind),
-    ).toEqual(["credit", "invoice"]);
+      partialSourcesForMonth("2026-07", coverage).map(
+        (source) => `${source.connectorId}:${source.kind}`,
+      ),
+    ).toEqual(["einvoice:invoice", "esun:deposit"]);
     expect(
       partialSourcesForMonth("2026-08", coverage).map((source) => source.kind),
     ).toEqual(["invoice"]);
