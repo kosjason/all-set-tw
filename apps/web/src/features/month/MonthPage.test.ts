@@ -163,14 +163,13 @@ describe("month page", () => {
     const region = await screen.findByRole("region", { name: monthName });
     await waitFor(() =>
       expect(within(region).getByTestId("cash-flow-saved")).toHaveTextContent(
-        "NT$50,510",
+        "NT$8,847",
       ),
     );
+    // 投資從存下來的錢扣掉：主數字是現金存下來，不是 50,510。
     expect(
-      within(region)
-        .getByTestId("cash-flow-destination")
-        .textContent?.replace(/\s+/g, ""),
-    ).toBe("其中投資NT$41,663／留在帳戶NT$8,847");
+      within(region).getByTestId("cash-flow-investment"),
+    ).toHaveTextContent("NT$41,663");
     expect(screen.queryByText(/消費高於收入/)).toBeNull();
     expect(api.get).toHaveBeenCalledWith(
       expect.stringMatching(/^\/api\/activity\/summary\?from=\d{4}-\d{2}&to=/),

@@ -874,7 +874,7 @@ test("shows this month's cash flow equation on the month page and opens transact
     exact: true,
   });
   await expect(cashFlowSection).toBeVisible();
-  // 收入 − 消費 ＝ 存下來，數字來自 summary API；投資是存下來的去向。
+  // 收入 − 消費 − 投資 ＝ 現金存下來，數字來自 summary API。
   await expect(cashFlowSection.getByTestId("cash-flow-income")).toHaveText(
     "NT$50,000",
   );
@@ -884,9 +884,9 @@ test("shows this month's cash flow equation on the month page and opens transact
   await expect(cashFlowSection.getByTestId("cash-flow-saved")).toHaveText(
     "NT$38,000",
   );
-  await expect(
-    cashFlowSection.getByTestId("cash-flow-destination"),
-  ).toContainText("留在帳戶");
+  await expect(cashFlowSection.getByTestId("cash-flow-investment")).toHaveText(
+    "NT$0",
+  );
   await expect(page.getByText(/消費高於收入/)).toHaveCount(0);
 
   await page.getByRole("button", { name: "查看全部交易 →" }).click();
