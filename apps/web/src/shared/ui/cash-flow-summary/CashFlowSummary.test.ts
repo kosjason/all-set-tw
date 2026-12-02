@@ -21,7 +21,7 @@ const september = summaryFixture("2026-09", {
 });
 
 describe("cash flow summary", () => {
-  it("shows income − spending ＝ saved, then where the saved money went", () => {
+  it("shows income − spending − investment ＝ cash saved", () => {
     render(CashFlowSummary, {
       title: "9 月收支",
       equation: activitySummaryEquation(september),
@@ -33,27 +33,29 @@ describe("cash flow summary", () => {
       within(region)
         .getAllByRole("term")
         .map((term) => term.textContent?.trim()),
-    ).toEqual(["收入", "消費", "存下來"]);
+    ).toEqual(["收入", "消費", "投資", "現金存下來"]);
     expect(screen.getByTestId("cash-flow-income")).toHaveTextContent(
       "NT$162,200",
     );
     expect(screen.getByTestId("cash-flow-spending")).toHaveTextContent(
       "NT$111,690",
     );
-    const saved = screen.getByTestId("cash-flow-saved");
-    expect(saved).toHaveTextContent("NT$50,510");
-    expect(saved).toHaveClass("text-moss");
-    // 算式符號保留：收入 − 消費 ＝ 存下來。
-    expect(region.querySelector("dl")?.textContent?.replace(/\s+/g, "")).toBe(
-      "收入NT$162,200−消費NT$111,690＝存下來NT$50,510",
+    expect(screen.getByTestId("cash-flow-investment")).toHaveTextContent(
+      "NT$41,663",
     );
-    // 投資不是與收入、消費並列的一格，而是存下來的去向。
+    // 主數字是扣掉投資後的現金，不是 50,510。
+    const saved = screen.getByTestId("cash-flow-saved");
+    expect(saved).toHaveTextContent("NT$8,847");
+    expect(saved).toHaveClass("text-moss");
+    expect(region.querySelector("dl")?.textContent?.replace(/\s+/g, "")).toBe(
+      "收入NT$162,200−消費NT$111,690−投資NT$41,663＝現金存下來NT$8,847",
+    );
+    expect(region).toHaveTextContent(
+      "投資是把錢換成股票，不是消費，但也不是現金，價值會隨市場變動",
+    );
     expect(
-      screen
-        .getByTestId("cash-flow-destination")
-        .textContent?.replace(/\s+/g, ""),
-    ).toBe("其中投資NT$41,663／留在帳戶NT$8,847");
-    expect(region).toHaveTextContent("投資是存下來的錢的去向，不是消費");
+      within(region).getByRole("link", { name: "看投資" }),
+    ).toHaveAttribute("href", "#/investments");
     expect(region).toHaveTextContent(
       "轉到自己帳戶（例如轉到交割帳戶）不算投資，實際扣款買進才算",
     );
@@ -62,15 +64,15 @@ describe("cash flow summary", () => {
     );
   });
 
-  it("computes money kept in accounts as saved minus investment", () => {
+  it("computes cash saved as saved minus investment", () => {
     expect(activitySummaryEquation(september)).toEqual({
       income: 162200,
       spending: 111690,
-      saved: 50510,
       investment: 41663,
-      keptInAccounts: 8847,
+      saved: 50510,
+      cashSaved: 8847,
     });
-    expect(activitySummaryEquation(undefined).keptInAccounts).toBeNull();
+    expect(activitySummaryEquation(undefined).cashSaved).toBeNull();
   });
 
   it("says 動用存款 when investment exceeds what was saved", () => {
@@ -85,14 +87,14 @@ describe("cash flow summary", () => {
         }),
       ),
     });
-    const destination = screen.getByTestId("cash-flow-destination");
-    expect(destination.textContent?.replace(/\s+/g, "")).toBe(
-      "其中投資NT$26,000／動用存款NT$6,000",
+    const region = screen.getByRole("region", { name: "9 月收支" });
+    expect(region.querySelector("dl")?.textContent?.replace(/\s+/g, "")).toBe(
+      "收入NT$50,000−消費NT$30,000−投資NT$26,000＝動用存款NT$6,000",
     );
-    expect(screen.getByTestId("cash-flow-saved")).toHaveClass("text-moss");
+    expect(screen.getByTestId("cash-flow-saved")).toHaveClass("text-coral");
   });
 
-  it("labels a negative month as 超支 in coral", () => {
+  it("labels a month with no investment and spending over income as 超支", () => {
     render(CashFlowSummary, {
       title: "9 月收支",
       equation: activitySummaryEquation(
@@ -105,14 +107,72 @@ describe("cash flow summary", () => {
     });
     const region = screen.getByRole("region", { name: "9 月收支" });
     expect(region.querySelector("dl")?.textContent?.replace(/\s+/g, "")).toBe(
-      "收入NT$1,000−消費NT$3,000＝超支NT$2,000",
+      "收入NT$1,000−消費NT$3,000−投資NT$0＝超支NT$2,000",
     );
     expect(screen.getByTestId("cash-flow-saved")).toHaveClass("text-coral");
+  });
+
+  it("calls it 超支 whenever spending exceeds income, even with investment", () => {
+    render(CashFlowSummary, {
+      title: "9 月收支",
+      equation: activitySummaryEquation(
+        summaryFixture("2026-09", {
+          income: 50000,
+          spending: 60000,
+          saved: -10000,
+          investment: 10000,
+        }),
+      ),
+    });
+    const region = screen.getByRole("region", { name: "9 月收支" });
+    expect(region.querySelector("dl")?.textContent?.replace(/\s+/g, "")).toBe(
+      "收入NT$50,000−消費NT$60,000−投資NT$10,000＝超支NT$20,000",
+    );
     expect(
-      screen
-        .getByTestId("cash-flow-destination")
-        .textContent?.replace(/\s+/g, ""),
-    ).toBe("投資NT$0／動用存款NT$2,000");
+      within(region).getByLabelText("收入減消費減投資等於超支"),
+    ).toBeInTheDocument();
+  });
+
+  it("does not call dividends counted as investment a sale", () => {
+    // 定期定額買進 3,000、歸為投資的配息 8,000：投資淨額 −5,000，不一定是賣出。
+    render(CashFlowSummary, {
+      title: "8 月收支",
+      equation: activitySummaryEquation(
+        summaryFixture("2026-08", {
+          income: 20000,
+          spending: 10000,
+          saved: 10000,
+          investment: -5000,
+        }),
+      ),
+    });
+    const region = screen.getByRole("region", { name: "8 月收支" });
+    expect(region).not.toHaveTextContent("賣出");
+    expect(region.querySelector("dl")?.textContent?.replace(/\s+/g, "")).toBe(
+      "收入NT$20,000−消費NT$10,000＋投資拿回NT$5,000＝現金存下來NT$15,000",
+    );
+  });
+
+  it("adds money taken back from investments when it exceeds purchases", () => {
+    render(CashFlowSummary, {
+      title: "3 月收支",
+      equation: activitySummaryEquation(
+        summaryFixture("2026-03", {
+          income: 10000,
+          spending: 8000,
+          saved: 2000,
+          investment: -5000,
+        }),
+      ),
+    });
+    const region = screen.getByRole("region", { name: "3 月收支" });
+    expect(region.querySelector("dl")?.textContent?.replace(/\s+/g, "")).toBe(
+      "收入NT$10,000−消費NT$8,000＋投資拿回NT$5,000＝現金存下來NT$7,000",
+    );
+    // 螢幕閱讀器也要讀到「加」而不是「減」。
+    expect(
+      within(region).getByLabelText("收入減消費加投資拿回等於現金存下來"),
+    ).toBeInTheDocument();
   });
 
   it("links the needs-review count to the review filter", async () => {
@@ -158,7 +218,7 @@ describe("cash flow summary", () => {
       unavailable: true,
       review: september.needsReview,
     });
-    expect(screen.getAllByText("—")).toHaveLength(5);
+    expect(screen.getAllByText("—")).toHaveLength(4);
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

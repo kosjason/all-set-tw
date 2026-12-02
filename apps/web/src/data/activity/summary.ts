@@ -8,7 +8,7 @@ import type {
 } from "@/shared/ui/cash-flow-summary/types";
 
 /**
- * 月收支的算式：收入 − 消費 ＝ 存下來，其中投資／留在帳戶（＝存下來 − 投資）。
+ * 月收支的算式：收入 − 消費 − 投資 ＝ 現金存下來（＝ summary 的 saved − investment）。
  * 數字一律來自 `GET /api/activity/summary`，前端只做這一個減法；本月頁與交易頁
  * 總帳摘要共用。summary 尚未取得時金額為 null。
  */
@@ -19,16 +19,16 @@ export function activitySummaryEquation(
     return {
       income: null,
       spending: null,
-      saved: null,
       investment: null,
-      keptInAccounts: null,
+      saved: null,
+      cashSaved: null,
     };
   return {
     income: summary.income,
     spending: summary.spending,
-    saved: summary.saved,
     investment: summary.investment,
-    keptInAccounts: summary.saved - summary.investment,
+    saved: summary.saved,
+    cashSaved: summary.saved - summary.investment,
   };
 }
 

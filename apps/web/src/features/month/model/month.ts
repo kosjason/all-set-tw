@@ -46,8 +46,12 @@ export interface MonthTrendPoint {
   month: string;
   income: number;
   spending: number;
-  /** 收入 − 消費；負數為超支。 */
+  /** 投資淨流出（買進減賣出；歸為投資的配息也扣除）；負數代表拿回的比投入多。 */
+  investment: number;
+  /** 現金存下來：收入 − 消費 − 投資；負數為超支或動用存款。 */
   saved: number;
+  /** 消費大於收入（現金存下來為負時稱「超支」；否則是投資多於存下來，稱「動用」）。 */
+  overspent: boolean;
   /** 早於第一個有活動的月份（或 API 沒回傳），不能當成 0。 */
   noData: boolean;
   /**
@@ -61,7 +65,7 @@ function hasActivity(summary: ActivityMonthSummary) {
   return summary.activityCount > 0 || summary.duplicateExcluded > 0;
 }
 
-/** 近 6 月「收入／消費」趨勢；數字與資料完整度直接取自 summary。 */
+/** 近 6 月「收入／消費＋投資」趨勢；數字取自 summary，存下來為扣掉投資後的現金。 */
 export function buildMonthTrend(
   summaries: readonly ActivityMonthSummary[],
   months: readonly string[],
@@ -77,7 +81,9 @@ export function buildMonthTrend(
       month,
       income: summary?.income ?? 0,
       spending: summary?.spending ?? 0,
-      saved: summary?.saved ?? 0,
+      investment: summary?.investment ?? 0,
+      saved: (summary?.saved ?? 0) - (summary?.investment ?? 0),
+      overspent: Boolean(summary && summary.saved < 0),
       noData: !summary || firstActive == null || month < firstActive,
       // 只因資料來源較晚接上而不完整時不標 *（使用者選擇照常看已有的金額）。
       incomplete: Boolean(
@@ -96,6 +102,50 @@ export function buildMonthTrend(
 export function trendBarHeight(value: number, max: number) {
   if (!(value > 0) || !(max > 0)) return 0;
   return Math.max(4, (value / max) * 100);
+}
+
+/** 趨勢長條的流入（收入＋投資拿回）與流出（消費＋投資買進）。 */
+function trendFlows(point: MonthTrendPoint) {
+  return {
+    income: Math.max(point.income, 0),
+    sold: Math.max(-point.investment, 0),
+    spending: Math.max(point.spending, 0),
+    invested: Math.max(point.investment, 0),
+  };
+}
+
+/** 趨勢圖的刻度上限：各月流入與流出中最大者。 */
+export function trendMaxAmount(points: readonly MonthTrendPoint[]) {
+  return Math.max(
+    ...points.flatMap((point) => {
+      if (point.noData) return [];
+      const flow = trendFlows(point);
+      return [flow.income + flow.sold, flow.spending + flow.invested];
+    }),
+    1,
+  );
+}
+
+/**
+ * 每根長條各段的高度百分比。左根為收入（投資拿回疊在上方），右根為消費（投資買進疊在
+ * 上方），兩根的高低差就是現金存下來。先算整根高度再按比例分段，避免每段各自套用
+ * 最小高度而讓小額月份的方向顛倒。
+ */
+export function trendBars(point: MonthTrendPoint, max: number) {
+  const flow = trendFlows(point);
+  const split = (a: number, b: number) => {
+    const total = a + b;
+    const height = trendBarHeight(total, max);
+    return total > 0 ? [(height * a) / total, (height * b) / total] : [0, 0];
+  };
+  const [income, sold] = split(flow.income, flow.sold);
+  const [spending, invested] = split(flow.spending, flow.invested);
+  return {
+    income: income!,
+    sold: sold!,
+    spending: spending!,
+    invested: invested!,
+  };
 }
 
 /** 所有已設定來源中最近一次同步成功的時間。 */

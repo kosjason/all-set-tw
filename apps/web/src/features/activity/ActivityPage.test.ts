@@ -339,14 +339,13 @@ describe("transactions page · 總帳", () => {
     expect(screen.getByTestId("cash-flow-spending")).toHaveTextContent(
       "NT$23,456",
     );
-    expect(screen.getByTestId("cash-flow-saved")).toHaveTextContent(
-      "NT$27,544",
+    expect(screen.getByTestId("cash-flow-investment")).toHaveTextContent(
+      "NT$8,000",
     );
-    expect(
-      screen
-        .getByTestId("cash-flow-destination")
-        .textContent?.replace(/\s+/g, ""),
-    ).toBe("其中投資NT$8,000／留在帳戶NT$19,544");
+    // 現金存下來 ＝ 51,000 − 23,456 − 8,000。
+    expect(screen.getByTestId("cash-flow-saved")).toHaveTextContent(
+      "NT$19,544",
+    );
     expect(summary).toHaveTextContent(
       "另有 轉到自己帳戶 NT$20,000、繳卡費 NT$15,000、重複發票 NT$120 未計入",
     );

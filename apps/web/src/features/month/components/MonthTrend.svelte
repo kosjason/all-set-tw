@@ -1,11 +1,17 @@
 <!--
-  近 6 月「收入／消費」趨勢：每月兩根長條並排，下方列出收入、消費與存下來
-  （負數為超支）。數字來自 summary（months=6）。早於第一個有資料的月份顯示「尚無資料」；
-  資料來源較晚接上的月份照常顯示已有的金額。點選月份切換本月頁月份。
+  近 6 月趨勢：每月兩根長條並排，左為收入（投資拿回疊在上方），右為消費（投資買進疊在
+  上方），兩根的高低差就是現金存下來。下方列出收入、消費、投資（投入「投」、拿回「回」，
+  有才列）與現金存下來（負數時消費大於收入為超支，否則為動用存款）。
+  數字來自 summary（months=6）。早於第一個有資料的月份顯示「尚無資料」；資料來源較晚接上的
+  月份照常顯示已有的金額。點選月份切換本月頁月份。
 -->
 <script lang="ts">
   import { formatCompactTwd } from "@/shared/format/financial";
-  import { trendBarHeight, type MonthTrendPoint } from "../model/month";
+  import {
+    trendBars,
+    trendMaxAmount,
+    type MonthTrendPoint,
+  } from "../model/month";
 
   let {
     points,
@@ -20,14 +26,24 @@
   } = $props();
 
   const visible = (point: MonthTrendPoint) => !point.noData;
-  const maxAmount = $derived(
-    Math.max(
-      ...points.flatMap((point) =>
-        visible(point) ? [point.income, point.spending] : [],
-      ),
-      1,
-    ),
+  const maxAmount = $derived(trendMaxAmount(points));
+  // 有月份投資拿回的比投入多時，圖例另外標示疊在收入上方的淺色段。
+  const hasSales = $derived(
+    points.some((point) => !point.noData && point.investment < 0),
   );
+  const resultLabel = (point: MonthTrendPoint) =>
+    point.saved >= 0 ? "存" : point.overspent ? "超支" : "動用";
+  const ariaLabel = (point: MonthTrendPoint) =>
+    [
+      `${Number(point.month.slice(5))} 月：收入 ${amount(point.income)}`,
+      `消費 ${amount(point.spending)}`,
+      ...(point.investment > 0
+        ? [`投資 ${amount(point.investment)}`]
+        : point.investment < 0
+          ? [`投資拿回 ${amount(-point.investment)}`]
+          : []),
+      `${point.saved >= 0 ? "現金存下來" : point.overspent ? "超支" : "動用存款"} ${amount(Math.abs(point.saved))}`,
+    ].join("、");
   const amount = (value: number) => formatCompactTwd(value, 1);
 </script>
 
@@ -35,7 +51,10 @@
   <div class="flex items-baseline justify-between gap-3">
     <h2 id="month-trend" class="text-base font-semibold">近 6 個月收支</h2>
     <span class="text-caption text-subtle"
-      ><span class="text-moss">■</span> 收入　<span class="text-coral">■</span> 消費</span
+      ><span class="text-moss">■</span> 收入　<span class="text-coral">■</span>
+      消費　<span class="text-steel">■</span> 投資{#if hasSales}　<span
+          class="text-steel/50">■</span
+        > 投資拿回{/if}</span
     >
   </div>
   {#if unavailable}
@@ -47,20 +66,35 @@
           type="button"
           aria-pressed={selectedMonth === point.month}
           aria-label={visible(point)
-            ? `${Number(point.month.slice(5))} 月：收入 ${amount(point.income)}、消費 ${amount(point.spending)}、${point.saved < 0 ? "超支" : "存下來"} ${amount(Math.abs(point.saved))}`
+            ? ariaLabel(point)
             : `${Number(point.month.slice(5))} 月：尚無資料`}
           class={`grid min-h-11 min-w-0 justify-items-center px-0.5 pb-2 pt-2 text-center transition ${selectedMonth === point.month ? "bg-ink/4 shadow-[inset_0_-2px_0_var(--color-steel)]" : "hover:bg-ink/3"}`}
           onclick={() => onSelectMonth(point.month)}
         >
           <div class="flex h-24 w-full items-end justify-center gap-1">
             {#if visible(point)}
+              {@const bars = trendBars(point, maxAmount)}
               <span
-                class="w-1/3 rounded-t-sm bg-moss"
-                style={`height:${trendBarHeight(point.income, maxAmount)}%`}
-              ></span><span
-                class="w-1/3 rounded-t-sm bg-coral"
-                style={`height:${trendBarHeight(point.spending, maxAmount)}%`}
-              ></span>
+                class="flex h-full w-1/3 flex-col justify-end"
+                aria-hidden="true"
+                ><span
+                  class="w-full rounded-t-sm bg-steel/50"
+                  style={`height:${bars.sold}%`}
+                ></span><span
+                  class={`w-full bg-moss ${bars.sold > 0 ? "" : "rounded-t-sm"}`}
+                  style={`height:${bars.income}%`}
+                ></span></span
+              ><span
+                class="flex h-full w-1/3 flex-col justify-end"
+                aria-hidden="true"
+                ><span
+                  class="w-full rounded-t-sm bg-steel"
+                  style={`height:${bars.invested}%`}
+                ></span><span
+                  class={`w-full bg-coral ${bars.invested > 0 ? "" : "rounded-t-sm"}`}
+                  style={`height:${bars.spending}%`}
+                ></span></span
+              >
             {/if}
           </div>
           <span
@@ -84,9 +118,14 @@
               ><span class="hidden sm:inline">支 </span>{amount(
                 point.spending,
               )}</span
-            ><span
+            >{#if point.investment !== 0}<span
+                class="w-full truncate text-caption tabular-nums text-steel"
+                ><span class={point.investment > 0 ? "hidden sm:inline" : ""}
+                  >{point.investment > 0 ? "投" : "回"}
+                </span>{amount(Math.abs(point.investment))}</span
+              >{/if}<span
               class={`w-full truncate text-caption font-semibold tabular-nums ${point.saved < 0 ? "text-coral" : "text-ink"}`}
-              >{point.saved < 0 ? "超支" : "存"}
+              >{resultLabel(point)}
               {amount(Math.abs(point.saved))}</span
             >
           {/if}

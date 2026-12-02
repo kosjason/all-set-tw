@@ -108,16 +108,20 @@ npm run verify:web
 2. 條件式待處理提示條（`model/month.ts` 的 `pendingBanner`）：收件匣有項目時導向待處理（有
    blocking 時為紅色），否則有待確認交易時導向交易頁 `review=1`，都沒有就不顯示。
 3. 收支算式（`shared/ui/cash-flow-summary/CashFlowSummary`，與交易頁總帳共用）：
-   「收入 − 消費 ＝ 存下來」，存下來為主數字（負數時改稱「超支」並以 coral 色標示）；下方縮排
-   「其中 投資 A ／ 留在帳戶 B」，B ＝ 存下來 − 投資（`activitySummaryEquation`，前端唯一的
-   計算），負數顯示「動用存款」。投資不是與收入、消費並列的一格，而是存下來的錢的去向；
-   轉到自己帳戶（例如轉到交割帳戶）不算投資。手機直式排列、保留 − ＝ 符號。
+   「收入 − 消費 − 投資 ＝ 現金存下來」，現金存下來為主數字（＝ summary 的 saved − investment，
+   `activitySummaryEquation`，前端唯一的計算）。投資是把錢換成股票，不是消費但也不是現金，
+   從存下來的錢扣掉，避免誤以為省下很多現金；下方說明投資價值會隨市場變動並連到投資頁。
+   投資淨額為負（賣出或歸為投資的配息，拿回的比投入多）時改成「＋ 投資拿回」。現金存下來為負數時，消費大於收入稱
+   「超支」，收入足夠但投資比存下來的多稱「動用存款」，以 coral 色標示。轉到自己帳戶（例如轉到交割帳戶）
+   不算投資。手機直式排列、保留 − ＝ 符號。
 4. 卡費提醒：`GET /api/cards/summary` 的 `nextDue` 為未繳或部分繳且 7 天內到期（含逾期）時才出現；
    API 失敗時不顯示。
 5. 消費分類排行（水平長條，`data/activity/categories.ts` 的 `buildSpendingCategoryRanking`，每列「emoji 名稱」，
    顏色沿用 `ACTIVITY_CATEGORY_COLOR_BY_ID`；9 個分類沒有子類，不需展開）；點選導向交易頁該分類的消費
    （`role=spending&category=`）。
-6. 近 6 個月收入／消費長條，下方文字列出存下來（點選切換月份）。資料來源較晚接上的月份
+6. 近 6 個月長條：左為收入（投資拿回疊在上方），右為消費（投資買進疊在上方），兩根的高低差
+   就是現金存下來；每根先算整根高度再按比例分段（`trendBars`）。下方文字列出收、支、投／回
+   （有投資才列）與現金存下來（負數為「超支」或「動用」），點選切換月份。資料來源較晚接上的月份
    （summary 的 `partial_sources`）照常顯示已有的金額，不標不完整；收支摘要也不列這個原因。
 7. 最近 8 筆交易（去掉已併入其他紀錄的重複項目），主標為商家顯示名稱並列品項與備註，連到交易頁。
 8. 淨資產卡（`data/assets/summary.ts` 的 `calculateAssetSummary`，較上月取自資產走勢），連到資產頁。
@@ -231,14 +235,14 @@ summary」），前端不自行加總：
   手動配對與分類規則的相符筆數。
 - 收支算式、消費分類排行與趨勢使用 `GET /api/activity/summary?from=&to=`
   （`activitySummaryQuery`，範圍與月份選單同為最近 6 個月，以台北月份為準）。算式為
-  「收入 − 消費 ＝ 存下來，其中投資／留在帳戶」（`data/activity/summary.ts` 的
+  「收入 − 消費 − 投資 ＝ 現金存下來」（`data/activity/summary.ts` 的
   `activitySummaryEquation`，本月頁與交易頁總帳共用），下方列出未計入的轉到自己帳戶、繳卡費與
   重複發票，以及「N 筆待確認（金額 M）」連結（套用待確認篩選）；`complete = false` 時以中文顯示
   `incompleteReasons`。
 - 消費分類排行（本月頁）只用 `spendingByCategory`（顏色沿用 `ACTIVITY_CATEGORY_COLOR_BY_ID`，發票
   key 為 `invoice`），不畫收入。點選分類導向交易頁 `role=spending&category=<id>`；總帳已去重，
-  因此列出的活動與排行金額同一口徑。趨勢只畫消費與存下來；投資不是消費、賣出時還可能為負，
-  不畫入長條（當月投資見算式的去向）。
+  因此列出的活動與排行金額同一口徑。趨勢的投資買進疊在消費長條上方、拿回疊在收入長條上方，
+  文字列出的「存」為扣掉投資後的現金存下來。
 - 列表角色標記（`model/roles.ts`、`ActivityRoleBadges`）：消費不標；收入、投資、轉到自己帳戶、
   繳卡費的活動在桌面分類欄改為角色 chip（`ActivityRoleCell`，可直接改角色），手機列以角色
   名稱取代分類，這些活動不顯示「未分類」、也不列入「只看未分類」。被排除計算的轉到自己帳戶

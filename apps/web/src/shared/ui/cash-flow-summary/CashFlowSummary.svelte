@@ -1,9 +1,11 @@
 <!--
-  月收支摘要，以算式呈現，避免把投資誤認為與收入、消費並列的另一筆錢：
-    收入 X − 消費 Y ＝ 存下來 Z（負數時改稱「超支」並以 coral 色標示）
-      其中 投資 A ／ 留在帳戶 B（B ＝ Z − A；負數時顯示「動用存款」）
-  手機直式排列（每列前面保留 − ＝ 符號），sm 以上排成一列。下方一行小字列出
-  未計入的移轉、待確認筆數與資料不完整原因。數字全部來自 summary API。
+  月收支摘要，以算式呈現：
+    收入 X − 消費 Y − 投資 A ＝ 現金存下來 W
+  投資是把錢換成股票（不是消費），但也不是現金，所以從存下來的錢扣掉，避免誤以為省下
+  很多現金；投資淨額為負（賣出或歸為投資的配息，拿回的比投入多）時改成「＋ 投資拿回」。W 為負數時改稱
+  「超支」（消費大於收入）或「動用存款」（收入足夠、但投資比存下來的多），以 coral 色標示。
+  手機直式排列（每列前面保留 − ＝ 符號），sm 以上排成一列。下方小字說明投資會隨市場
+  變動並連到投資頁，再列出未計入的移轉、待確認筆數與資料不完整原因。數字全部來自 summary API。
   - title：區塊標題，也是 region 的名稱。
   - note：標題旁的補充（選填，例如載入狀態）。
   - equation：`activitySummaryEquation` 的結果。
@@ -47,9 +49,14 @@
     incompleteReasons = [],
   }: CashFlowSummaryProps = $props();
 
-  const missing = $derived(unavailable || equation.saved == null);
-  const overspent = $derived(!missing && (equation.saved ?? 0) < 0);
-  const drawsSavings = $derived(!missing && (equation.keptInAccounts ?? 0) < 0);
+  const missing = $derived(unavailable || equation.cashSaved == null);
+  const negative = $derived(!missing && (equation.cashSaved ?? 0) < 0);
+  // 消費大於收入就是超支；收入足夠、但投資比存下來的多，才是動用存款。
+  const overspent = $derived(negative && (equation.saved ?? 0) < 0);
+  const resultLabel = $derived(
+    negative ? (overspent ? "超支" : "動用存款") : "現金存下來",
+  );
+  const soldMore = $derived(!missing && (equation.investment ?? 0) < 0);
   const showReview = $derived(!unavailable && (review?.count ?? 0) > 0);
   const money = (value: number | null) =>
     unavailable || value == null ? "—" : formatCurrency(value);
@@ -77,7 +84,7 @@
 
   <dl
     class="flex min-w-0 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-4 sm:gap-y-1"
-    aria-label="收入減消費等於存下來"
+    aria-label={`收入減消費${soldMore ? "加投資拿回" : "減投資"}等於${resultLabel}`}
   >
     <div class="flex min-w-0 items-baseline gap-2">
       <span class="w-4 shrink-0 sm:hidden" aria-hidden="true"></span>
@@ -105,41 +112,42 @@
     <div class="flex min-w-0 items-baseline gap-2">
       <span
         class="w-4 shrink-0 text-center text-lg font-semibold text-subtle sm:w-auto"
+        aria-hidden="true">{soldMore ? "＋" : "−"}</span
+      >
+      <dt class="shrink-0 text-caption font-medium text-subtle">
+        {soldMore ? "投資拿回" : "投資"}
+      </dt>
+      <dd
+        data-testid="cash-flow-investment"
+        class={`truncate font-semibold tabular-nums tracking-tight text-steel ${termSize}`}
+      >
+        {money(soldMore ? abs(equation.investment) : equation.investment)}
+      </dd>
+    </div>
+    <div class="flex min-w-0 items-baseline gap-2">
+      <span
+        class="w-4 shrink-0 text-center text-lg font-semibold text-subtle sm:w-auto"
         aria-hidden="true">＝</span
       >
       <dt
-        class={`shrink-0 text-caption font-semibold ${overspent ? "text-coral" : "text-ink"}`}
+        class={`shrink-0 text-caption font-semibold ${negative ? "text-coral" : "text-ink"}`}
       >
-        {overspent ? "超支" : "存下來"}
+        {resultLabel}
       </dt>
       <dd
         data-testid="cash-flow-saved"
-        class={`truncate font-semibold tabular-nums tracking-tight ${savedSize} ${overspent ? "text-coral" : "text-moss"}`}
+        class={`truncate font-semibold tabular-nums tracking-tight ${savedSize} ${negative ? "text-coral" : "text-moss"}`}
       >
-        {money(overspent ? abs(equation.saved) : equation.saved)}
+        {money(negative ? abs(equation.cashSaved) : equation.cashSaved)}
       </dd>
     </div>
   </dl>
 
-  <p
-    data-testid="cash-flow-destination"
-    class="ml-1 border-l-2 border-ink/10 pl-3 text-caption text-subtle sm:ml-0"
-  >
-    {#if !overspent}其中{/if}
-    投資
-    <span class="font-semibold tabular-nums text-ink"
-      >{money(equation.investment)}</span
-    >
-    ／ {drawsSavings ? "動用存款" : "留在帳戶"}
-    <span
-      class={`font-semibold tabular-nums ${drawsSavings ? "text-coral" : "text-ink"}`}
-      >{money(
-        drawsSavings ? abs(equation.keptInAccounts) : equation.keptInAccounts,
-      )}</span
-    >
-  </p>
   <p class="text-caption leading-5 text-subtle">
-    投資是存下來的錢的去向，不是消費；轉到自己帳戶（例如轉到交割帳戶）不算投資，實際扣款買進才算。
+    投資是把錢換成股票，不是消費，但也不是現金，價值會隨市場變動（<a
+      class="font-medium text-steel hover:underline"
+      href="#/investments">看投資</a
+    >）。轉到自己帳戶（例如轉到交割帳戶）不算投資，實際扣款買進才算。
   </p>
 
   {#if !unavailable && (excluded.length > 0 || showReview)}
