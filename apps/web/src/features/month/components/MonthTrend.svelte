@@ -1,17 +1,11 @@
 <!--
   近 6 月「收入／消費」趨勢：每月兩根長條並排，下方列出收入、消費與存下來
-  （負數為超支）。數字來自 summary（months=6）。有資料來源從月中以後才有資料的月份
-  （summary 的 partialSources），收支偏低，不畫長條、不顯示金額，並在下方說明是哪個
-  來源從哪天起才有資料。點選月份切換本月頁月份。
+  （負數為超支）。數字來自 summary（months=6）。早於第一個有資料的月份顯示「尚無資料」；
+  資料來源較晚接上的月份照常顯示已有的金額。點選月份切換本月頁月份。
 -->
 <script lang="ts">
   import { formatCompactTwd } from "@/shared/format/financial";
-  import { partialSourcesText } from "@/data/activity/summary";
-  import {
-    partialMonthsNote,
-    trendBarHeight,
-    type MonthTrendPoint,
-  } from "../model/month";
+  import { trendBarHeight, type MonthTrendPoint } from "../model/month";
 
   let {
     points,
@@ -25,9 +19,7 @@
     onSelectMonth: (month: string) => void;
   } = $props();
 
-  const visible = (point: MonthTrendPoint) =>
-    !point.noData && point.partialSources.length === 0;
-  const notes = $derived(partialMonthsNote(points));
+  const visible = (point: MonthTrendPoint) => !point.noData;
   const maxAmount = $derived(
     Math.max(
       ...points.flatMap((point) =>
@@ -56,9 +48,7 @@
           aria-pressed={selectedMonth === point.month}
           aria-label={visible(point)
             ? `${Number(point.month.slice(5))} 月：收入 ${amount(point.income)}、消費 ${amount(point.spending)}、${point.saved < 0 ? "超支" : "存下來"} ${amount(Math.abs(point.saved))}`
-            : point.noData
-              ? `${Number(point.month.slice(5))} 月：尚無資料`
-              : `${Number(point.month.slice(5))} 月：資料不完整，${partialSourcesText(point.partialSources)}`}
+            : `${Number(point.month.slice(5))} 月：尚無資料`}
           class={`grid min-h-11 min-w-0 justify-items-center px-0.5 pb-2 pt-2 text-center transition ${selectedMonth === point.month ? "bg-ink/4 shadow-[inset_0_-2px_0_var(--color-steel)]" : "hover:bg-ink/3"}`}
           onclick={() => onSelectMonth(point.month)}
         >
@@ -84,12 +74,6 @@
             <span class="mt-1 w-full truncate text-caption text-subtle"
               >尚無資料</span
             >
-          {:else if point.partialSources.length > 0}
-            <span
-              class="mt-1 w-full text-caption leading-snug text-subtle"
-              title={partialSourcesText(point.partialSources)}
-              >資料<br />不完整</span
-            >
           {:else}
             <span
               class="mt-1 w-full truncate text-caption tabular-nums text-moss"
@@ -109,15 +93,5 @@
         </button>
       {/each}
     </div>
-    {#if notes.length > 0}
-      <ul
-        class="mt-2 grid gap-0.5 text-caption text-subtle"
-        data-partial-months
-      >
-        {#each notes as note (note)}
-          <li>{note}</li>
-        {/each}
-      </ul>
-    {/if}
   {/if}
 </section>

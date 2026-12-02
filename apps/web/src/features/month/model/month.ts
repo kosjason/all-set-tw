@@ -2,11 +2,9 @@ import {
   compareActivityItems,
   type ActivityItem,
   type ActivityMonthSummary,
-  type ActivitySourceCoverage,
   type CardsSummaryResponse,
 } from "@taiwan-fin-hub/shared";
 import type { SyncJobRow } from "@/data/connectors/types";
-import { partialSourcesText } from "@/data/activity/summary";
 
 /** 卡費提醒只在截止日前 7 天內（含逾期）且尚未繳清時出現。 */
 export const CARD_DUE_REMINDER_DAYS = 7;
@@ -52,12 +50,11 @@ export interface MonthTrendPoint {
   saved: number;
   /** 早於第一個有活動的月份（或 API 沒回傳），不能當成 0。 */
   noData: boolean;
-  incomplete: boolean;
   /**
-   * 這個月還沒有完整資料的來源（例如較晚接上的銀行）：收支偏低、可能誤顯示超支，
-   * 不顯示長條與金額。來自 summary API。
+   * 有缺匯率、載入失敗等問題（月份名稱旁標 *）。資料來源較晚接上（partial_sources）
+   * 不算：使用者選擇照常看已有的金額。
    */
-  partialSources: ActivitySourceCoverage[];
+  incomplete: boolean;
 }
 
 function hasActivity(summary: ActivityMonthSummary) {
@@ -82,27 +79,17 @@ export function buildMonthTrend(
       spending: summary?.spending ?? 0,
       saved: summary?.saved ?? 0,
       noData: !summary || firstActive == null || month < firstActive,
-      incomplete: Boolean(summary && !summary.complete),
-      partialSources: summary?.partialSources ?? [],
+      // 只因資料來源較晚接上而不完整時不標 *（使用者選擇照常看已有的金額）。
+      incomplete: Boolean(
+        summary &&
+        !summary.complete &&
+        (summary.incompleteReasons.length === 0 ||
+          summary.incompleteReasons.some(
+            (reason) => reason !== "partial_sources",
+          )),
+      ),
     };
   });
-}
-
-/**
- * 趨勢圖下方的說明：哪些月份因為哪個來源較晚接上而不完整。依來源合併月份，
- * 例如「7、8 月：中國信託銀行信用卡 2026/8/13 以前入帳的交易沒抓到，收支偏低，不顯示金額。」
- */
-export function partialMonthsNote(points: readonly MonthTrendPoint[]) {
-  const groups = new Map<string, string[]>();
-  for (const point of points) {
-    if (point.noData || point.partialSources.length === 0) continue;
-    const text = partialSourcesText(point.partialSources);
-    groups.set(text, [...(groups.get(text) ?? []), point.month]);
-  }
-  return [...groups].map(
-    ([text, months]) =>
-      `${months.map((month) => Number(month.slice(5))).join("、")} 月：${text}，收支偏低，不顯示金額。`,
-  );
 }
 
 /** 長條高度百分比；0 或負數不畫出最小高度的假長條。 */
