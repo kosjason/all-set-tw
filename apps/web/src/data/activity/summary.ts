@@ -118,12 +118,18 @@ function shortDate(date: string) {
   return `${year}/${Number(month)}/${Number(day)}`;
 }
 
-/** 單一月份缺哪些來源的說明，例如「中國信託 2026/8/13 起才有資料」。 */
+/**
+ * 單一月份缺哪些來源的說明，例如「中國信託銀行信用卡 2026/8/13 以前入帳的交易沒抓到」。
+ * 銀行以入帳日計：畫面上可能看得到更早日期（交易日）的幾筆，是之後才入帳的。
+ */
 export function partialSourcesText(sources: readonly ActivitySourceCoverage[]) {
-  return sources
-    .map(
-      (source) =>
-        `${sourceTitle(source.connectorId)} ${shortDate(source.since)} 起才有資料`,
-    )
-    .join("、");
+  return [
+    ...new Set(
+      sources.map((source) =>
+        source.kind === "invoice"
+          ? `${sourceTitle(source.connectorId)} ${shortDate(source.since)} 以前的發票沒抓到`
+          : `${sourceTitle(source.connectorId)}${source.kind === "credit" ? "信用卡" : source.kind === "deposit" ? "存款" : ""} ${shortDate(source.since)} 以前入帳的交易沒抓到`,
+      ),
+    ),
+  ].join("、");
 }

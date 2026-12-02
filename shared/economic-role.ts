@@ -599,10 +599,49 @@ export const ACTIVITY_SUMMARY_INCOMPLETE_REASONS = [
 export type ActivitySummaryIncompleteReason =
   (typeof ACTIVITY_SUMMARY_INCOMPLETE_REASONS)[number];
 
-/** 資料來源的資料起點（最早一筆交易或發票的日期，YYYY-MM-DD）。 */
+/**
+ * 資料來源的資料起點（台北日期 YYYY-MM-DD）：銀行的信用卡與存款分開，以入帳日計；
+ * 電子發票為最早一張發票日。
+ */
 export interface ActivitySourceCoverage {
   connectorId: string;
+  /** bank：同一家銀行的信用卡與存款起點相同，合併成一筆。 */
+  kind: "bank" | "credit" | "deposit" | "invoice";
   since: string;
+}
+
+/**
+ * 整理各來源的起點：存款帳戶交易稀疏，最早一筆常比實際同步起點晚很多，因此存款的起點
+ * 不晚於同一家銀行信用卡的起點（同一次同步抓的）；兩者相同時合併成一筆（kind = bank）。
+ */
+export function normalizeSourceCoverage(
+  rows: readonly ActivitySourceCoverage[],
+): ActivitySourceCoverage[] {
+  const credit = new Map(
+    rows
+      .filter((row) => row.kind === "credit")
+      .map((row) => [row.connectorId, row.since]),
+  );
+  const result: ActivitySourceCoverage[] = [];
+  for (const row of rows) {
+    if (row.kind !== "deposit") {
+      if (row.kind !== "credit") result.push(row);
+      continue;
+    }
+    const card = credit.get(row.connectorId);
+    const since = card && card < row.since ? card : row.since;
+    if (card === since)
+      result.push({ connectorId: row.connectorId, kind: "bank", since });
+    else result.push({ ...row, since });
+  }
+  for (const [connectorId, since] of credit)
+    if (
+      !result.some(
+        (row) => row.connectorId === connectorId && row.kind === "bank",
+      )
+    )
+      result.push({ connectorId, kind: "credit", since });
+  return result;
 }
 
 /**

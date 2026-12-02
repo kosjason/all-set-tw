@@ -63,7 +63,9 @@ describe("month page model", () => {
   });
 
   it("builds the six-month income / spending trend from summaries", () => {
-    const partial = [{ connectorId: "ctbc", since: "2026-08-13" }];
+    const partial = [
+      { connectorId: "ctbc", kind: "credit" as const, since: "2026-08-13" },
+    ];
     const trend = buildMonthTrend(
       [
         summaryFixture("2026-06", {
@@ -122,7 +124,9 @@ describe("month page model", () => {
   });
 
   it("explains which source started late, grouping months", () => {
-    const partial = [{ connectorId: "ctbc", since: "2026-08-13" }];
+    const partial = [
+      { connectorId: "ctbc", kind: "credit" as const, since: "2026-08-13" },
+    ];
     const point = (month: string, partialSources = partial) => ({
       month,
       income: 1,
@@ -140,7 +144,7 @@ describe("month page model", () => {
         point("2026-09", []),
       ]),
     ).toEqual([
-      "7、8 月：中國信託銀行 2026/8/13 起才有資料，收支偏低，不顯示金額。",
+      "7、8 月：中國信託銀行信用卡 2026/8/13 以前入帳的交易沒抓到，收支偏低，不顯示金額。",
     ]);
   });
 

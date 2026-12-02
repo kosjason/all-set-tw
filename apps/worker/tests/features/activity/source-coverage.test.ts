@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  normalizeSourceCoverage,
   partialSourcesForMonth,
   withSourceCoverage,
   type ActivityMonthSummary,
@@ -10,9 +11,9 @@ import { getActivitySummary } from "../../../src/features/activity/summary-servi
 
 // 合成資料：虛構帳戶與金額。
 const coverage = [
-  { connectorId: "taishin", since: "2026-06-18" },
-  { connectorId: "esun", since: "2026-07-02" },
-  { connectorId: "ctbc", since: "2026-08-13" },
+  { connectorId: "taishin", kind: "credit" as const, since: "2026-06-18" },
+  { connectorId: "esun", kind: "deposit" as const, since: "2026-07-02" },
+  { connectorId: "ctbc", kind: "credit" as const, since: "2026-08-13" },
 ];
 
 describe("資料來源的涵蓋範圍", () => {
@@ -20,12 +21,34 @@ describe("資料來源的涵蓋範圍", () => {
     expect(partialSourcesForMonth("2026-06", coverage)).toEqual(coverage);
     // 玉山 7/2 才有第一筆（存款帳戶月初沒交易），7 月只缺中信。
     expect(partialSourcesForMonth("2026-07", coverage)).toEqual([
-      { connectorId: "ctbc", since: "2026-08-13" },
+      { connectorId: "ctbc", kind: "credit", since: "2026-08-13" },
     ]);
     expect(partialSourcesForMonth("2026-08", coverage)).toEqual([
-      { connectorId: "ctbc", since: "2026-08-13" },
+      { connectorId: "ctbc", kind: "credit", since: "2026-08-13" },
     ]);
     expect(partialSourcesForMonth("2026-09", coverage)).toEqual([]);
+  });
+
+  it("存款交易稀疏：起點不晚於同一家銀行的信用卡，相同時合併", () => {
+    expect(
+      normalizeSourceCoverage([
+        { connectorId: "ctbc", kind: "credit", since: "2026-08-13" },
+        { connectorId: "ctbc", kind: "deposit", since: "2026-09-02" },
+        { connectorId: "taishin", kind: "credit", since: "2026-06-18" },
+        { connectorId: "taishin", kind: "deposit", since: "2026-07-14" },
+        { connectorId: "cathaybk", kind: "credit", since: "2026-07-09" },
+        { connectorId: "cathaybk", kind: "deposit", since: "2026-06-29" },
+        { connectorId: "esun", kind: "deposit", since: "2026-07-02" },
+        { connectorId: "einvoice", kind: "invoice", since: "2026-07-01" },
+      ]),
+    ).toEqual([
+      { connectorId: "ctbc", kind: "bank", since: "2026-08-13" },
+      { connectorId: "taishin", kind: "bank", since: "2026-06-18" },
+      { connectorId: "cathaybk", kind: "deposit", since: "2026-06-29" },
+      { connectorId: "esun", kind: "deposit", since: "2026-07-02" },
+      { connectorId: "einvoice", kind: "invoice", since: "2026-07-01" },
+      { connectorId: "cathaybk", kind: "credit", since: "2026-07-09" },
+    ]);
   });
 
   it("不完整的月份加上原因，資料會累積所以較舊的月份不會自動變成不完整", () => {
@@ -42,7 +65,9 @@ describe("資料來源的涵蓋範圍", () => {
     expect(august).toMatchObject({
       complete: false,
       incompleteReasons: ["partial_sources"],
-      partialSources: [{ connectorId: "ctbc", since: "2026-08-13" }],
+      partialSources: [
+        { connectorId: "ctbc", kind: "credit", since: "2026-08-13" },
+      ],
     });
     expect(september).toMatchObject({
       complete: true,
@@ -94,9 +119,10 @@ describe("summary API 的資料完整度（隔離 D1）", () => {
         a.connectorId.localeCompare(b.connectorId),
       ),
     ).toEqual([
-      { connectorId: "ctbc", since: "2026-08-13" },
-      { connectorId: "einvoice", since: "2026-07-01" },
-      { connectorId: "taishin", since: "2026-06-18" },
+      { connectorId: "ctbc", kind: "credit", since: "2026-08-13" },
+      // 7/1 10:00（UTC 02:00）的發票，換成台北日期。
+      { connectorId: "einvoice", kind: "invoice", since: "2026-07-01" },
+      { connectorId: "taishin", kind: "credit", since: "2026-06-18" },
     ]);
   });
 
@@ -117,5 +143,62 @@ describe("summary API 的資料完整度（隔離 D1）", () => {
       ["2026-08", false, ["ctbc"]],
       ["2026-09", true, []],
     ]);
+  });
+});
+
+describe("資料起點的邊界（隔離 D1）", () => {
+  let harness: Awaited<ReturnType<typeof createTestD1>>;
+  let db: D1Database;
+  beforeAll(async () => {
+    harness = await createTestD1();
+    db = harness.binding;
+    const now = "2026-11-01T00:00:00.000Z";
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO bank_accounts (id, connector_id, source_id, account_type, created_at, updated_at) VALUES ('dep', 'cathaybk', 'dep', 'savings', ?1, ?1), ('card', 'cathaybk', 'card', 'credit', ?1, ?1)",
+        )
+        .bind(now),
+      ...[
+        // 存款從 6/29、信用卡從 7/9 才有資料：兩者分開算，7 月缺信用卡。
+        ["d1", "dep", "2026-06-29T21:21:21", null],
+        ["c1", "card", "2026-07-09", null],
+        // 授權日較早、入帳日才是同步範圍的依據。
+        ["c2", "card", "2026-07-20", "2026-07-03T12:00:00+08:00"],
+      ].map(([id, account, posted, authorized]) =>
+        db
+          .prepare(
+            "INSERT INTO bank_transactions (id, connector_id, account_id, source_id, posted_date, authorized_at, amount, currency, description, created_at, updated_at) VALUES (?1, 'cathaybk', ?2, ?1, ?3, ?4, -100, 'TWD', '測試商店', ?5, ?5)",
+          )
+          .bind(id, account, posted, authorized, now),
+      ),
+      // UTC 8/7 16:30 是台北 8/8。
+      db
+        .prepare(
+          "INSERT INTO invoices (id, connector_id, source_id, invoice_date, seller_name, amount, created_at, updated_at) VALUES ('i1', 'einvoice', 'i1', '2026-08-07T16:30:00.000Z', '測試商店', 50, ?1, ?1)",
+        )
+        .bind(now),
+    ]);
+  }, 60_000);
+  afterAll(async () => {
+    await harness?.mf.dispose();
+  });
+
+  it("信用卡與存款分開、以入帳日與台北日期計", async () => {
+    const coverage = (await listSourceCoverage(db)).sort((a, b) =>
+      `${a.connectorId}:${a.kind}`.localeCompare(`${b.connectorId}:${b.kind}`),
+    );
+    expect(coverage).toEqual([
+      { connectorId: "cathaybk", kind: "credit", since: "2026-07-09" },
+      // 沒有時區的本地時間不換算。
+      { connectorId: "cathaybk", kind: "deposit", since: "2026-06-29" },
+      { connectorId: "einvoice", kind: "invoice", since: "2026-08-08" },
+    ]);
+    expect(
+      partialSourcesForMonth("2026-07", coverage).map((source) => source.kind),
+    ).toEqual(["credit", "invoice"]);
+    expect(
+      partialSourcesForMonth("2026-08", coverage).map((source) => source.kind),
+    ).toEqual(["invoice"]);
   });
 });

@@ -90,7 +90,7 @@ export function buildMonthTrend(
 
 /**
  * 趨勢圖下方的說明：哪些月份因為哪個來源較晚接上而不完整。依來源合併月份，
- * 例如「7、8 月：中國信託 2026/8/13 起才有資料，收支偏低，不顯示金額。」
+ * 例如「7、8 月：中國信託銀行信用卡 2026/8/13 以前入帳的交易沒抓到，收支偏低，不顯示金額。」
  */
 export function partialMonthsNote(points: readonly MonthTrendPoint[]) {
   const groups = new Map<string, string[]>();
