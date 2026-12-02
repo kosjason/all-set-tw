@@ -124,6 +124,26 @@ describe("month page model", () => {
     });
   });
 
+  it("marks a late-source month incomplete only when there are other reasons", () => {
+    const [onlyLate, lateAndRates] = buildMonthTrend(
+      [
+        summaryFixture("2026-07", {
+          activityCount: 1,
+          complete: false,
+          incompleteReasons: ["partial_sources"],
+        }),
+        summaryFixture("2026-08", {
+          activityCount: 1,
+          complete: false,
+          incompleteReasons: ["partial_sources", "missing_exchange_rates"],
+        }),
+      ],
+      ["2026-07", "2026-08"],
+    );
+    expect(onlyLate).toMatchObject({ noData: false, incomplete: false });
+    expect(lateAndRates).toMatchObject({ noData: false, incomplete: true });
+  });
+
   it("finds the latest successful sync", () => {
     expect(
       latestSyncSuccess([
