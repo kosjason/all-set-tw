@@ -106,8 +106,10 @@ export async function prepareCtbcAuthorizationWrite(
       );
       if (
         matches.length === 1 &&
-        incomingPosted.filter((r) =>
-          sameAuthorization(r.payload as Row, matches[0]!),
+        incomingPosted.filter(
+          (r) =>
+            (r.payload as Row).account_id === row.account_id &&
+            sameAuthorization(r.payload as Row, matches[0]!),
         ).length === 1
       )
         existing = matches[0];
@@ -183,6 +185,47 @@ export async function prepareCtbcAuthorizationWrite(
       ? ctbcTransactionMatchKind(candidate(p), candidate(t))
       : undefined,
   ).map(([p, t]) => ({ ...p, matched_transaction_id: t.id }));
+  // 已入帳列也可能帶著時間：連線端在同一批把它和另一筆授權配對過（例如銀行把店名
+  // 的全形符號改成「?」，授權列的識別也跟著變）。這種列被當成授權而不會出現在上面的
+  // posted 裡，先前存下的授權就永遠配不到。剩下仍是 pending 的授權，只在授權碼相同
+  // 且一對一唯一時，再配給這些帶時間、尚未參與配對的已入帳列。
+  const linkedIds = new Set(
+    newLinks.flatMap((link) => [link.id, link.matched_transaction_id]),
+  );
+  // 唯一性用完整的候選集合判斷；主配對有 date-only 候選的列（不論左右）再留給
+  // 主配對，避免先排除競爭者後讓另一組看起來唯一。
+  const hasFirstPassCandidate = (s: Row) =>
+    posted.some(
+      (t) =>
+        t.id !== s.id &&
+        t.account_id === s.account_id &&
+        ctbcTransactionMatchKind(candidate(s), candidate(t)) != null,
+    );
+  const timedPosted = [...all.values()].filter(
+    (s) =>
+      s.status === "posted" &&
+      authorizationIds.has(s.id) &&
+      !s.matched_transaction_id &&
+      !usedPosted.has(s.id) &&
+      !linkedIds.has(s.id),
+  );
+  const strayPending = pending.filter(
+    (s) => s.status === "pending" && !linkedIds.has(s.id),
+  );
+  const sameAuthorization = (p: Row, t: Row) =>
+    p.account_id === t.account_id &&
+    ctbcTransactionMatchKind(candidate(p), candidate(t)) === "authorization";
+  for (const p of strayPending) {
+    const matches = timedPosted.filter((t) => sameAuthorization(p, t));
+    if (matches.length !== 1) continue;
+    const t = matches[0]!;
+    if (
+      strayPending.filter((other) => sameAuthorization(other, t)).length !== 1
+    )
+      continue;
+    if (hasFirstPassCandidate(p) || hasFirstPassCandidate(t)) continue;
+    newLinks.push({ ...p, matched_transaction_id: t.id });
+  }
   const linksJson = JSON.stringify(
     [...savedLinks, ...newLinks].flatMap((pendingRow) => {
       const posted = all.get(pendingRow.matched_transaction_id ?? "");
