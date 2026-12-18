@@ -881,6 +881,191 @@ describe("staged sync persistence", () => {
     });
   });
 
+  function ctbcRow(
+    key: string,
+    status: "pending" | "posted",
+    authorizedAt: string,
+    fields: { postedDate?: string; name?: string; raw?: object } = {},
+  ) {
+    const record = bankTransactionRecord(`ctbc:card:tx:${key}:1`, status, {
+      authorizedAt,
+      postedDate: fields.postedDate,
+    });
+    Object.assign(record.payload, {
+      connector_id: "ctbc",
+      description: fields.name ?? "測試店",
+      counterparty: fields.name ?? "測試店",
+      raw_payload: JSON.stringify(fields.raw ?? {}),
+    });
+    return record;
+  }
+  const visibleCtbcRows = (db: ReturnType<typeof createDb>) =>
+    db.database
+      .prepare(
+        `SELECT id, status, description FROM bank_transactions
+         WHERE status <> 'pending' OR matched_transaction_id IS NULL ORDER BY id`,
+      )
+      .all();
+
+  it("does not link a timed posted row to an authorization without matching codes", async () => {
+    const db = createDb();
+    const d1 = db as unknown as D1Database;
+    // 同卡、同金額、同日但沒有授權碼可比：只是後備候選，不能拿來補配。
+    const pending = ctbcRow("pending", "pending", "2026-07-08T10:15:00+08:00", {
+      name: "店A",
+      raw: { cardLast4: "1234" },
+    });
+    const posted = ctbcRow("posted", "posted", "2026-07-08T10:25:00+08:00", {
+      postedDate: "2026-07-10",
+      name: "店B",
+      raw: { cardLast4: "1234" },
+    });
+    await persistStagedSyncWrite(d1, {
+      records: [bankAccountRecord(0), pending, posted],
+    });
+    await persistStagedSyncWrite(
+      d1,
+      await prepareCtbcAuthorizationWrite(d1, []),
+    );
+    expect(visibleCtbcRows(db)).toHaveLength(2);
+  });
+
+  it("does not use a timed posted row the first pass found ambiguous", async () => {
+    const db = createDb();
+    const d1 = db as unknown as D1Database;
+    const auth = { authorizationHash: "ctbc-auth", cardLast4: "1234" };
+    const row = (
+      key: string,
+      status: "pending" | "posted",
+      at: string,
+      postedDate?: string,
+    ) => ctbcRow(key, status, at, { postedDate, raw: auth });
+    // timed 和 rival 爭同一筆 date-only，主配對放棄；pending 只剩 timed 一個候選，
+    // 但 timed 可能才是 date-only 那筆的授權，不能拿來補配。
+    const records = [
+      row("pending", "pending", "2026-06-20T09:10:00+08:00"),
+      row("timed", "posted", "2026-07-10T13:20:00+08:00", "2026-07-11"),
+      row("rival", "posted", "2026-08-20T14:30:00+08:00", "2026-08-21"),
+      row("dated", "posted", "2026-08-10", "2026-08-11"),
+    ];
+    await persistStagedSyncWrite(d1, {
+      records: [bankAccountRecord(0), ...records],
+    });
+    await persistStagedSyncWrite(
+      d1,
+      await prepareCtbcAuthorizationWrite(d1, []),
+    );
+    expect(visibleCtbcRows(db)).toHaveLength(4);
+  });
+  it("does not use an authorization the first pass found ambiguous", async () => {
+    const db = createDb();
+    const d1 = db as unknown as D1Database;
+    const auth = { authorizationHash: "ctbc-auth", cardLast4: "1234" };
+    const row = (
+      key: string,
+      status: "pending" | "posted",
+      at: string,
+      postedDate?: string,
+    ) => ctbcRow(key, status, at, { postedDate, raw: auth });
+    // pending 和 rival 爭同一筆 date-only，主配對放棄；timed 只剩 pending 一個候選，
+    // 但 pending 可能才是 date-only 那筆的授權，不能拿來補配。
+    const records = [
+      row("pending", "pending", "2026-07-20T10:15:00+08:00"),
+      row("timed", "posted", "2026-07-05T16:45:00+08:00", "2026-07-06"),
+      row("rival", "posted", "2026-09-05T14:30:00+08:00", "2026-09-06"),
+      row("dated", "posted", "2026-08-10", "2026-08-11"),
+    ];
+    await persistStagedSyncWrite(d1, {
+      records: [bankAccountRecord(0), ...records],
+    });
+    await persistStagedSyncWrite(
+      d1,
+      await prepareCtbcAuthorizationWrite(d1, []),
+    );
+    expect(visibleCtbcRows(db)).toHaveLength(4);
+  });
+  it("checks second-pass uniqueness before setting ambiguous rows aside", async () => {
+    const db = createDb();
+    const d1 = db as unknown as D1Database;
+    const auth = { authorizationHash: "ctbc-auth", cardLast4: "1234" };
+    const row = (
+      key: string,
+      status: "pending" | "posted",
+      at: string,
+      postedDate?: string,
+    ) => ctbcRow(key, status, at, { postedDate, raw: auth });
+    // second 和 rival 爭同一筆 date-only，主配對放棄；timed 同時是 first 與
+    // second 的候選，second 被留給主配對後，first 也不能因此變成唯一。
+    const records = [
+      row("first", "pending", "2026-06-25T09:10:00+08:00"),
+      row("second", "pending", "2026-07-20T10:15:00+08:00"),
+      row("timed", "posted", "2026-07-05T13:20:00+08:00", "2026-07-06"),
+      row("rival", "posted", "2026-08-05T14:30:00+08:00", "2026-08-06"),
+      row("dated", "posted", "2026-08-10", "2026-08-11"),
+    ];
+    await persistStagedSyncWrite(d1, {
+      records: [bankAccountRecord(0), ...records],
+    });
+    await persistStagedSyncWrite(
+      d1,
+      await prepareCtbcAuthorizationWrite(d1, []),
+    );
+    expect(visibleCtbcRows(db)).toHaveLength(5);
+  });
+
+  it("links a stored CTBC authorization to a timed posted row whose name was garbled", async () => {
+    const db = createDb();
+    const d1 = db as unknown as D1Database;
+    const auth = {
+      authorizationHash: "ctbc-auth",
+      authorizationHashVersion: 2,
+    };
+    const pending = ctbcRow("pending", "pending", "2026-07-08T10:15:00+08:00", {
+      name: "測試店﹘ａｂｃ",
+      raw: auth,
+    });
+    // 已入帳列在連線端和另一份授權配過，帶著時間，但店名的全形符號變成「?」。
+    const posted = ctbcRow("posted", "posted", "2026-07-08T10:15:00+08:00", {
+      postedDate: "2026-07-10",
+      name: "測試店?ａｂｃ",
+      raw: { ...auth, syncSourceId: "ctbc:card:tx:posted:1" },
+    });
+    // 同卡同金額同日但授權碼不同：不能被當成同一筆。
+    const other = ctbcRow("other", "posted", "2026-07-08T11:40:00+08:00", {
+      postedDate: "2026-07-10",
+      raw: { authorizationHash: "ctbc-other", authorizationHashVersion: 2 },
+    });
+    await persistStagedSyncWrite(d1, {
+      records: [bankAccountRecord(0), pending, posted, other],
+    });
+    await persistStagedSyncWrite(
+      d1,
+      await prepareCtbcAuthorizationWrite(d1, []),
+    );
+    const merged = [
+      { id: other.recordKey, status: "posted", description: "測試店" },
+      { id: pending.recordKey, status: "posted", description: "測試店?ａｂｃ" },
+    ];
+    expect(visibleCtbcRows(db)).toEqual(merged);
+    expect(
+      db.database
+        .prepare("SELECT authorized_at FROM bank_transactions WHERE id = ?")
+        .get(pending.recordKey),
+    ).toEqual({ authorized_at: "2026-07-08T10:15:00+08:00" });
+
+    // 下次同步連線端又送來被併掉那列的識別，仍對回保留下來的那一列。
+    const again = ctbcRow("posted", "posted", "2026-07-08T10:15:00+08:00", {
+      postedDate: "2026-07-10",
+      name: "測試店?ａｂｃ",
+      raw: auth,
+    });
+    await persistStagedSyncWrite(
+      d1,
+      await prepareCtbcAuthorizationWrite(d1, [again]),
+    );
+    expect(visibleCtbcRows(db)).toEqual(merged);
+  });
+
   it("retains unmatched authorizations and later restores time without duplicate spending", async () => {
     const db = createDb();
     const d1 = db as unknown as D1Database;
