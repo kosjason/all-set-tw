@@ -98,5 +98,6 @@ describe("readHncbLoginState", () => {
     expect(read([turnstile, captcha])).toBe("ready");
     expect(read([captcha])).toBe("ready");
     expect(read([turnstile], "loading")).toBe(false);
+    expect(read([])).toBe(false);
   });
 });

@@ -700,7 +700,7 @@ it("華南說明無法自動同步的原因與資料停在何時", async () => {
     ),
     post: vi.fn(),
   } as unknown as ApiClient;
-  const { findByText } = render(
+  const { findByText, queryByRole } = render(
     ConnectorPanel,
     {
       props: {
@@ -720,7 +720,8 @@ it("華南說明無法自動同步的原因與資料停在何時", async () => {
       },
     },
   );
-  const note = await findByText(/停在 2026年12月1日/);
+  const note = await findByText(/最近一次成功同步是 2026年12月1日/);
   expect(note.textContent).toContain("人機驗證");
   expect(note.textContent).toContain("並非帳密錯誤");
+  expect(queryByRole("button", { name: /同步|驗證碼|開啟/ })).toBeNull();
 });

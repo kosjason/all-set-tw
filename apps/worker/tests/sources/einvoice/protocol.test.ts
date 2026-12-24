@@ -60,6 +60,9 @@ it.each([
     "代碼 1）（平台訊息：系統忙碌",
   ],
   ['{"data":[{}]}', "缺少發票日期"],
+  ['{"data":[{"invDate":""}]}', "缺少發票日期"],
+  ['{"payload":{"code":503,"data":[]}}', "代碼 503"],
+  ['{"payload":{"success":false,"data":[]}}', "回應錯誤"],
   ['{"success":false,"data":[]}', "回應錯誤"],
   ['{"data":[null]}', "包含無效資料"],
 ])("第二期清單異常時整次初始化失敗 (%#)", async (body, reason) => {
@@ -109,7 +112,7 @@ it("允許明確的空清單，明細格式錯誤時不回傳空品項", async (
 it("保留工作階段失效的 HTTP 狀態，不附上敏感訊息", async () => {
   const client = new EInvoiceV2Client({
     fetchImpl: async () =>
-      Response.json({ message: "手機：0912345678" }, { status: 401 }),
+      Response.json({ message: "手機：0900000000" }, { status: 401 }),
   });
   await expect(initializeEInvoiceSync(config, { client })).rejects.toThrow(
     /^發票清單查詢（HTTP 401）回應錯誤。$/,
@@ -126,3 +129,38 @@ it("HTTP 錯誤的診斷文字不會改變重試判斷", () => {
     isEinvoiceUserActionError(new EInvoiceResponseError("服務暫停", 401)),
   ).toBe(true);
 });
+
+it("平台回覆成功且 details 為 null 時視為該期沒有發票", async () => {
+  const body = '{"carrierQueryList":{"code":"200","details":null}}';
+  const { detailTasks } = await initializeEInvoiceSync(config, {
+    client: responses(empty, body),
+  });
+  expect(detailTasks).toEqual([]);
+});
+
+it.each([
+  ['{"result":1,"message":"密碼錯誤"}', 200, true],
+  ['{"result":1,"message":"未知原因"}', 200, true],
+  ['{"result":1,"message":"系統維護中"}', 200, false],
+  ["", 200, false],
+  ["<html></html>", 200, false],
+  ["{}", 503, false],
+  ["{}", 401, true],
+])(
+  "登入回應 %s（HTTP %i）是否交給使用者處理：%s",
+  async (body, status, needsUser) => {
+    const login = parseInvoiceConfig({
+      mobile: "test",
+      password: "test",
+      mobileBarcode: "/EXAMPLE",
+    });
+    const client = new EInvoiceV2Client({
+      fetchImpl: async () => new Response(body, { status }),
+    });
+    const error = await initializeEInvoiceSync(login, { client }).catch(
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(isEinvoiceUserActionError(error)).toBe(needsUser);
+  },
+);

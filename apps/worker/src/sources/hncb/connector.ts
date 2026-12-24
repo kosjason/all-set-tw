@@ -557,11 +557,11 @@ async function waitForHncbLoginReady(page: Page, timeoutMs: number) {
 /** 在頁面內執行，不可引用外部變數。 */
 export function readHncbLoginState() {
   if (document.readyState === "loading") return false;
-  if (
-    document.querySelector(".cf-turnstile") &&
-    !document.querySelector('#code_Cap, img[src*="CaptchaImage"]')
-  )
-    return "human_verification" as const;
+  // 沒有圖形驗證碼就無法完成登入，不可先填入帳密。
+  if (!document.querySelector('#code_Cap, img[src*="CaptchaImage"]'))
+    return document.querySelector(".cf-turnstile")
+      ? ("human_verification" as const)
+      : false;
   return (
     typeof (window as unknown as { doSubmit?: () => void }).doSubmit ===
       "function" &&

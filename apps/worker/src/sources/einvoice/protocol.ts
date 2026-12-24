@@ -4,6 +4,7 @@ import { z } from "zod";
 import { currentPeriodIndex, periodFromIndex } from "./invoice-data";
 import { EINVOICE_SYNC_PERIODS } from "../sync-window";
 import {
+  EInvoiceResponseError,
   platformReason,
   EInvoiceV2Client,
   type EInvoiceV2Session,
@@ -320,6 +321,8 @@ async function getEInvoiceSession(
       carrierCode: config.mobileBarcode,
     });
   } catch (error) {
+    // 平台暫時異常照常重試；其他登入錯誤一律交給使用者確認，避免重試造成帳號鎖定。
+    if (error instanceof EInvoiceResponseError && error.temporary) throw error;
     throw new Error(
       `電子發票登入失敗：${error instanceof Error ? error.message : "發生未知錯誤"}`,
     );
@@ -375,6 +378,7 @@ function jsonEInvoiceSession(session: EInvoiceV2Session): EInvoiceV2Session {
 }
 
 function getV2Invoices(payload: unknown) {
+  if (isExplicitlyEmptyInvoiceList(payload)) return [];
   const rows = invoiceRows(payload, "發票清單", [
     "carrierQueryList",
     "invoices",
@@ -390,11 +394,11 @@ function getV2Invoices(payload: unknown) {
     "list",
   ]);
   return rows.map((item, index) => {
-    if (item.invDate == null && item.invoiceDate == null && item.date == null)
-      throw new Error("發票清單查詢回應格式異常，缺少發票日期。");
     const invoiceDate = parseV2InvoiceDate(
       item.invDate ?? item.invoiceDate ?? item.date,
     );
+    if (!invoiceDate.iso)
+      throw new Error("發票清單查詢回應格式異常，缺少發票日期。");
     return {
       id:
         firstStringValue(item.invNum, item.invoiceNumber, item.id) ||
@@ -527,6 +531,13 @@ function getV2DetailItems(payload: unknown) {
     quantity: firstStringValue(item.quantity, item.qty),
     unitPrice: firstStringValue(item.unitPrice, item.price),
   }));
+}
+
+/** 平台回覆成功（代碼 200）且 details 明確為 null 時，視為該期沒有發票。 */
+function isExplicitlyEmptyInvoiceList(payload: unknown) {
+  const carrier = (payload as { carrierQueryList?: unknown } | null)
+    ?.carrierQueryList as { code?: unknown; details?: unknown } | null;
+  return String(carrier?.code) === "200" && carrier?.details === null;
 }
 
 function invoiceRows(body: unknown, stage: string, keys: string[]) {

@@ -18,6 +18,11 @@ export function getSyncSourceStatus(
   return job?.lastSuccessAt ? "healthy" : "not_synced";
 }
 
+/** 銀行登入已改為人機驗證，無法自動登入；銀行恢復後移除。 */
+export function isConnectorLoginPaused(connectorId: string) {
+  return connectorId === "hncb";
+}
+
 /**
  * 同步成功但部分資料未取得時，後端把說明保留在 lastError；
  * 失敗狀態的 lastError 另由錯誤訊息顯示，這裡只回傳成功時的警告。

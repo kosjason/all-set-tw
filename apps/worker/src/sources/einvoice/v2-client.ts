@@ -665,6 +665,8 @@ export class EInvoiceResponseError extends Error {
     message: string,
     readonly httpStatus: number,
     readonly credentialsRejected = false,
+    /** 平台忙碌、維護或回應損壞；不代表帳密有問題。 */
+    readonly temporary = false,
   ) {
     super(message);
   }
@@ -702,10 +704,12 @@ async function readJsonResponse(response: Response, path: string) {
       ? "發票清單查詢"
       : "發票明細查詢";
   const prefix = `${stage}（HTTP ${response.status}）`;
-  const responseError = (message: string) =>
-    new EInvoiceResponseError(message, response.status);
+  const unavailable = response.status === 429 || response.status >= 500;
+  const responseError = (message: string, temporary = unavailable) =>
+    new EInvoiceResponseError(message, response.status, false, temporary);
   const text = (await response.text()).trim();
-  if (!text) throw responseError(`${prefix}收到空白回應。`);
+  if (!text)
+    throw responseError(`${prefix}收到空白回應。`, response.ok || unavailable);
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -716,9 +720,13 @@ async function readJsonResponse(response: Response, path: string) {
       );
       throw responseError(
         `${prefix}收到非預期網頁${title ? `（網頁標題：${title}）` : ""}。`,
+        response.ok || unavailable,
       );
     }
-    throw responseError(`${prefix}收到無法解析的 JSON 回應。`);
+    throw responseError(
+      `${prefix}收到無法解析的 JSON 回應。`,
+      response.ok || unavailable,
+    );
   }
   const root = recordValue(body);
   const result = root?.result;
@@ -756,11 +764,14 @@ async function readJsonResponse(response: Response, path: string) {
     const reason = platformReason(message);
     throw responseError(
       `${prefix}回應錯誤${code ? `（代碼 ${code}）` : ""}${reason}。`,
+      unavailable || Boolean(reason),
     );
   }
   if (!isLogin) {
     const carrier = recordValue(root?.carrierQueryList);
-    for (const data of [root, carrier]) {
+    for (const data of [root, carrier, recordValue(root?.payload)]) {
+      if (data?.success === false)
+        throw responseError(`${prefix}回應錯誤${platformReason(data)}。`);
       const status = data?.code;
       if (status == null || status === "200" || status === 200) continue;
       const label =
