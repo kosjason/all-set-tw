@@ -1171,6 +1171,16 @@
           </p>{/if}
       </section>
     {/if}
+    {#if connectorId === "hncb" && !demoMode}
+      <p
+        role="note"
+        class="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+      >
+        華南網銀登入已改為人機驗證，無法自動同步，並非帳密錯誤。{job?.lastSuccessAt
+          ? `華南的餘額與帳單停在 ${formatDateTime(job.lastSuccessAt)}，`
+          : ""}最新資料請用華南官方 App 查看。
+      </p>
+    {/if}
     <BrowserBankConnectionHelp
       bankName={connectorId === "nextbank"
         ? "將來"

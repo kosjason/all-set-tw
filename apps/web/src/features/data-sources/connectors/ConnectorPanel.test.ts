@@ -680,3 +680,47 @@ it("shows the semi-automatic import hint instead of a sync button for CTBC", asy
   expect(queryByRole("button", { name: "關閉" })).toBeNull();
   expect(post).not.toHaveBeenCalled();
 });
+
+it("華南說明無法自動同步的原因與資料停在何時", async () => {
+  const api = {
+    get: vi.fn((path: string) =>
+      Promise.resolve(
+        path === "/api/sync-jobs"
+          ? [
+              syncJob({
+                id: "hncb:all",
+                connectorId: "hncb",
+                enabled: false,
+                lastStatus: "success",
+                lastSuccessAt: "2026-12-01T04:00:00.000Z",
+              }),
+            ]
+          : {},
+      ),
+    ),
+    post: vi.fn(),
+  } as unknown as ApiClient;
+  const { findByText } = render(
+    ConnectorPanel,
+    {
+      props: {
+        api,
+        connectorId: "hncb",
+        demoMode: false,
+        title: "華南銀行",
+        fields: connectorFields.hncb as ConnectorField[],
+      },
+    },
+    {
+      wrapper: QueryClientProvider,
+      wrapperProps: {
+        client: new QueryClient({
+          defaultOptions: { queries: { retry: false } },
+        }),
+      },
+    },
+  );
+  const note = await findByText(/停在 2026年12月1日/);
+  expect(note.textContent).toContain("人機驗證");
+  expect(note.textContent).toContain("並非帳密錯誤");
+});

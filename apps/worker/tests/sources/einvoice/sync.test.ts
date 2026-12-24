@@ -26,7 +26,10 @@ vi.mock("../../../src/sources/einvoice/protocol", () => ({
   parseInvoiceConfig: (config: unknown) => config,
 }));
 
-vi.mock("../../../src/sources/einvoice/v2-client", () => ({
+vi.mock("../../../src/sources/einvoice/v2-client", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../src/sources/einvoice/v2-client")
+  >()),
   EInvoiceV2Client: class EInvoiceV2Client {},
 }));
 
