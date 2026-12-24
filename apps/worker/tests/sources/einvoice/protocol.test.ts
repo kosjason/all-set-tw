@@ -63,6 +63,7 @@ it.each([
   ['{"data":[{"invDate":""}]}', "缺少發票日期"],
   ['{"payload":{"code":503,"data":[]}}', "代碼 503"],
   ['{"payload":{"success":false,"data":[]}}', "回應錯誤"],
+  ['{"payload":{"carrierQueryList":{"code":503,"details":[]}}}', "代碼 503"],
   ['{"success":false,"data":[]}', "回應錯誤"],
   ['{"data":[null]}', "包含無效資料"],
 ])("第二期清單異常時整次初始化失敗 (%#)", async (body, reason) => {
@@ -138,7 +139,17 @@ it("平台回覆成功且 details 為 null 時視為該期沒有發票", async (
   expect(detailTasks).toEqual([]);
 });
 
+it("details 為 null 但另有發票清單時不當成空期", async () => {
+  const body =
+    '{"carrierQueryList":{"code":"200","details":null},"headers":[{"invNum":"AB12345678","invDate":"2026/01/01"}]}';
+  const { detailTasks } = await initializeEInvoiceSync(config, {
+    client: responses(empty, body),
+  });
+  expect(detailTasks).toHaveLength(1);
+});
+
 it.each([
+  ['{"payload":{"success":false,"code":503,"message":"系統忙碌"}}', 200, false],
   ['{"result":1,"message":"密碼錯誤"}', 200, true],
   ['{"result":1,"message":"未知原因"}', 200, true],
   ['{"result":1,"message":"系統維護中"}', 200, false],

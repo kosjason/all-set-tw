@@ -767,12 +767,15 @@ async function readJsonResponse(response: Response, path: string) {
       unavailable || Boolean(reason),
     );
   }
-  if (!isLogin) {
-    const carrier = recordValue(root?.carrierQueryList);
-    for (const data of [root, carrier, recordValue(root?.payload)]) {
-      if (data?.success === false)
+  const layers = responseLayers(body);
+  if (isLogin) {
+    const reason = layers.map(platformReason).find(Boolean);
+    if (reason) throw responseError(`${prefix}回應錯誤${reason}。`, true);
+  } else {
+    for (const data of layers) {
+      if (data.success === false)
         throw responseError(`${prefix}回應錯誤${platformReason(data)}。`);
-      const status = data?.code;
+      const status = data.code;
       if (status == null || status === "200" || status === 200) continue;
       const label =
         (typeof status === "string" || typeof status === "number") &&
@@ -783,6 +786,18 @@ async function readJsonResponse(response: Response, path: string) {
     }
   }
   return body;
+}
+
+/** 回應外層與各包裝層；失敗代碼可能只出現在內層。 */
+function responseLayers(value: unknown, depth = 0): Record<string, unknown>[] {
+  const record = recordValue(value);
+  if (!record || depth > 5) return [];
+  return [
+    record,
+    ...["payload", "data", "result", "carrierQueryList"].flatMap((key) =>
+      responseLayers(record[key], depth + 1),
+    ),
+  ];
 }
 
 async function tryDecryptErrorPayload(value: string) {

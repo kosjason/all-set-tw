@@ -378,8 +378,7 @@ function jsonEInvoiceSession(session: EInvoiceV2Session): EInvoiceV2Session {
 }
 
 function getV2Invoices(payload: unknown) {
-  if (isExplicitlyEmptyInvoiceList(payload)) return [];
-  const rows = invoiceRows(payload, "發票清單", [
+  const keys = [
     "carrierQueryList",
     "invoices",
     "invoice",
@@ -392,7 +391,14 @@ function getV2Invoices(payload: unknown) {
     "result",
     "data",
     "list",
-  ]);
+  ];
+  // 沒有任何其他清單時，才採信平台回覆的空期。
+  if (
+    isExplicitlyEmptyInvoiceList(payload) &&
+    findArrays(payload, keys).length === 0
+  )
+    return [];
+  const rows = invoiceRows(payload, "發票清單", keys);
   return rows.map((item, index) => {
     const invoiceDate = parseV2InvoiceDate(
       item.invDate ?? item.invoiceDate ?? item.date,

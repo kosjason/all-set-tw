@@ -3,6 +3,7 @@ import {
   getActionableSyncJobs,
   getConfiguredSyncJobs,
   getHealthySyncJobs,
+  getPausedSyncJobs,
   getPendingSyncJobs,
   getSyncSourceStatus,
   getSyncSourceStatusLabel,
@@ -115,5 +116,18 @@ describe("sync source status", () => {
     });
 
     expect(getActionableSyncJobs([source, nestedScope])).toEqual([source]);
+  });
+
+  it("does not count a login-paused source as healthy or pending", () => {
+    const paused = job({
+      configured: true,
+      connectorId: "hncb",
+      lastStatus: "success",
+      lastSuccessAt: "2026-12-01T00:00:00.000Z",
+    });
+    const never = { ...paused, lastStatus: null, lastSuccessAt: null };
+    expect(getHealthySyncJobs([paused, never])).toEqual([]);
+    expect(getPendingSyncJobs([paused, never])).toEqual([]);
+    expect(getPausedSyncJobs([paused])).toEqual([paused]);
   });
 });

@@ -63,12 +63,22 @@ export function getActionableSyncJobs(jobs: SyncJobRow[]) {
 
 export function getHealthySyncJobs(jobs: SyncJobRow[]) {
   return getConfiguredSyncJobs(jobs).filter(
-    (job) => getSyncSourceStatus(job) === "healthy",
+    (job) =>
+      getSyncSourceStatus(job) === "healthy" &&
+      !isConnectorLoginPaused(job.connectorId),
+  );
+}
+
+export function getPausedSyncJobs(jobs: SyncJobRow[]) {
+  return getConfiguredSyncJobs(jobs).filter((job) =>
+    isConnectorLoginPaused(job.connectorId),
   );
 }
 
 export function getPendingSyncJobs(jobs: SyncJobRow[]) {
   return getConfiguredSyncJobs(jobs).filter(
-    (job) => getSyncSourceStatus(job) === "not_synced",
+    (job) =>
+      getSyncSourceStatus(job) === "not_synced" &&
+      !isConnectorLoginPaused(job.connectorId),
   );
 }
