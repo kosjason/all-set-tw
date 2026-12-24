@@ -761,7 +761,10 @@ async function readJsonResponse(response: Response, path: string) {
         true,
       );
     }
-    const reason = platformReason(message);
+    const reason =
+      platformReason(message) ||
+      responseLayers(body).map(platformReason).find(Boolean) ||
+      "";
     throw responseError(
       `${prefix}回應錯誤${code ? `（代碼 ${code}）` : ""}${reason}。`,
       unavailable || Boolean(reason),
@@ -788,13 +791,32 @@ async function readJsonResponse(response: Response, path: string) {
   return body;
 }
 
-/** 回應外層與各包裝層；失敗代碼可能只出現在內層。 */
+const RESPONSE_WRAPPER_KEYS = [
+  "payload",
+  "data",
+  "result",
+  "carrierQueryList",
+  "invoices",
+  "invoice",
+  "invoiceList",
+  "invList",
+  "headers",
+  "header",
+  "invoiceHeaders",
+  "invoiceDetails",
+  "details",
+  "items",
+  "itemList",
+  "list",
+];
+
+/** 回應外層與解析器會讀取的各包裝層；失敗代碼可能只出現在內層。 */
 function responseLayers(value: unknown, depth = 0): Record<string, unknown>[] {
   const record = recordValue(value);
   if (!record || depth > 5) return [];
   return [
     record,
-    ...["payload", "data", "result", "carrierQueryList"].flatMap((key) =>
+    ...RESPONSE_WRAPPER_KEYS.flatMap((key) =>
       responseLayers(record[key], depth + 1),
     ),
   ];
