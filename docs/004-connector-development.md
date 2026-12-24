@@ -22,14 +22,14 @@ Connector 採三層 registry：
 
 新增 connector 前先選擇最接近的連接模式：
 
-| Mode                      | 適用情境                                                 | 現有範例                         |
-| ------------------------- | -------------------------------------------------------- | -------------------------------- |
-| `api_credentials`         | 帳密登入外部 API，可自行更新 token                       | 電子發票、中信、新光             |
-| `api_captcha_session`     | App API 登入含 CAPTCHA，challenge 僅短暫加密保存         | 王道、兆豐銀行                   |
-| `api_device_otp`          | API 登入，首次裝置需要 OTP                               | 集保 e 存摺                      |
-| `browser_per_sync`        | 每次同步都必須以 Browser 登入與擷取                      | 國泰世華                         |
-| `browser_session`         | Browser 只負責登入，後續使用可復用的 HTTP session        | 玉山                             |
-| `browser_captcha_session` | Browser 登入含 CAPTCHA，可由 AI 或人工完成並復用 session | 永豐、台新、華南、第一銀行、凱基 |
+| Mode                      | 適用情境                                                 | 現有範例                                     |
+| ------------------------- | -------------------------------------------------------- | -------------------------------------------- |
+| `api_credentials`         | 帳密登入外部 API，可自行更新 token                       | 電子發票、中信、新光                         |
+| `api_captcha_session`     | App API 登入含 CAPTCHA，challenge 僅短暫加密保存         | 王道、兆豐銀行                               |
+| `api_device_otp`          | API 登入，首次裝置需要 OTP                               | 集保 e 存摺                                  |
+| `browser_per_sync`        | 每次同步都必須以 Browser 登入與擷取                      | 國泰世華                                     |
+| `browser_session`         | Browser 只負責登入，後續使用可復用的 HTTP session        | 玉山                                         |
+| `browser_captcha_session` | Browser 登入含 CAPTCHA，可由 AI 或人工完成並復用 session | 永豐、台新、華南（目前暫停）、第一銀行、凱基 |
 
 不要為單一銀行建立新的通用框架。只有登入生命週期真的不同時才新增 mode，並同時補上 catalog 說明；新增核心風險時才擴充共同測試。
 
@@ -200,6 +200,8 @@ npm run build
 ## 各來源特殊行為
 
 ### 電子發票
+
+清單與明細查詢必須取得可辨識的資料陣列，明確的空陣列才視為零筆。空白、網頁、無法解析的 JSON、平台回應代碼不是 `200`，或缺少資料陣列時（代碼 `200` 且 `details` 明確為 `null` 視為該期沒有發票），沿用同步失敗與重試流程，不寫入資料。多個候選陣列中只要有非空資料，就因無法確定來源而中止。平台訊息或網頁標題只保留允許的固定診斷文字。清單與明細查詢以 HTTP 401／403 判斷是否更新工作階段。登入時平台維護、忙碌或回應損壞屬於暫時失敗；其他登入錯誤一律標記 `needs_user_action`，避免重試造成帳號鎖定。
 
 #### 分段明細同步
 
@@ -713,6 +715,7 @@ depositTransactionsUnavailable?: boolean }`，上限 5 MB；zod 只驗證各回�
 
 ### 華南銀行
 
+- **人機驗證**：銀行自 2026 年 12 月 22 日起，在登入頁以 Cloudflare Turnstile 取代圖形驗證碼。頁面有 Turnstile 且沒有圖形驗證碼時，在填入帳密前以 `HncbHumanVerificationError` 停止並說明原因，不重試，也不嘗試通過或繞過；自動與人工驗證碼流程都適用。既有 session 仍有效時照常同步。migration `0077` 關閉既有的華南排程並清除失敗狀態，資料來源頁標示「已暫停」、顯示原因與最近成功同步的時間，並隱藏同步與排程操作（`isConnectorLoginPaused`）。確認銀行恢復圖形驗證碼後移除該判斷，使用者即可重新開啟排程；以下圖形驗證碼的規則也只在那時適用。
 - 信用卡未出帳回應只含明確無卡提示時，不再查歷史信用卡帳單，仍解析已取得的存款；其他查詢回應維持既有解析與錯誤處理。
 - 華南登入頁沿用一般導覽：先前 CDP 取樣曾在 1.5 秒內看到 `readyState` 為 `complete`，`USERIDTEXT` 與 `doSubmit` 皆就緒，但遠端 Browser Run 仍可能停在 `chromewebdata/` 錯誤頁。改動登入頁載入方式前必須先以 CDP 取樣確認實際停滯點，不得以推測為依據：`setRequestInterception` 會讓導覽停在 `about:blank`、`setJavaScriptEnabled(false)` 會讓 `waitForFunction`／`evaluate` 失效、`document.write` 移植會摧毀執行環境，三者都已實測不可行。Worker `fetch` 若用於輔助抓取必須設 `AbortSignal.timeout`，否則會在有 proxy 的環境無限等待。導覽的 Puppeteer timeout 外另設 6 秒硬逾時，避免 CDP 操作超時卻持續等待。登入表單或驗證碼沒出現時記導覽狀態及失敗請求的網路錯誤；自動同步在送出登入前依共用政策關閉舊 session 後重開，最多三次準備，耗盡才以連線失敗結束；只有明確的驗證碼錯誤才重試 OCR，不明登入結果不重送帳密。驗證碼準備工作限 35 秒、同步工作限 120 秒，逾時先清理 Browser session 再回報失敗（清理最多另需四秒）；透過 Browser binding 確認遠端 session 已關閉。新建的自動同步 session 使用 60 秒閒置期限，準備人工驗證碼則保留 150 秒。
 - 華南存款總覽只把純數字（可含連字號／空白）且 10–16 碼的儲存格視為帳號；「帳務總覽」列的查詢時間（如 `2026/09/25 23:15:35`）去除符號後也是 14 碼，不得建成帳戶。餘額欄位可為全形數字或帶 `NT$`／`元`；帳戶列讀不到任何金額時整次同步失敗，不得記成 NT$0。明確的 `0.00` 仍是有效的零餘額。

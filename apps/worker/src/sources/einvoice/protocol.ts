@@ -3,7 +3,12 @@ import type { Invoice, InvoiceLineItem } from "@taiwan-fin-hub/shared";
 import { z } from "zod";
 import { currentPeriodIndex, periodFromIndex } from "./invoice-data";
 import { EINVOICE_SYNC_PERIODS } from "../sync-window";
-import { EInvoiceV2Client, type EInvoiceV2Session } from "./v2-client";
+import {
+  EInvoiceResponseError,
+  platformReason,
+  EInvoiceV2Client,
+  type EInvoiceV2Session,
+} from "./v2-client";
 
 const invoiceRecordSchema = z.object({
   sourceId: z.string().min(1),
@@ -316,6 +321,8 @@ async function getEInvoiceSession(
       carrierCode: config.mobileBarcode,
     });
   } catch (error) {
+    // 平台暫時異常照常重試；其他登入錯誤一律交給使用者確認，避免重試造成帳號鎖定。
+    if (error instanceof EInvoiceResponseError && error.temporary) throw error;
     throw new Error(
       `電子發票登入失敗：${error instanceof Error ? error.message : "發生未知錯誤"}`,
     );
@@ -371,7 +378,8 @@ function jsonEInvoiceSession(session: EInvoiceV2Session): EInvoiceV2Session {
 }
 
 function getV2Invoices(payload: unknown) {
-  const rows = findArray(payload, [
+  const keys = [
+    "carrierQueryList",
     "invoices",
     "invoice",
     "invoiceList",
@@ -383,36 +391,41 @@ function getV2Invoices(payload: unknown) {
     "result",
     "data",
     "list",
-  ]);
-  return rows
-    .filter((item): item is Record<string, unknown> =>
-      Boolean(item && typeof item === "object"),
-    )
-    .map((item, index) => {
-      const invoiceDate = parseV2InvoiceDate(
-        item.invDate ?? item.invoiceDate ?? item.date,
-      );
-      return {
-        id:
-          firstStringValue(item.invNum, item.invoiceNumber, item.id) ||
-          `v2-${index}`,
-        invNum: firstStringValue(item.invNum, item.invoiceNumber),
-        invDate: invoiceDate.iso,
-        invoiceDate: invoiceDate.normalized,
-        detailInvDate: invoiceDate.apiDate,
-        sellerName:
-          firstStringValue(item.sellerName, item.seller, item.sellerNameE) ||
-          "未知商店",
-        amount: parseNumericValue(item.amount, item.total, item.totalAmount),
-        randomNumber: firstStringValue(item.randomNumber),
-        invPeriod: firstStringValue(item.invPeriod, item.invTerm),
-        sellerID: firstStringValue(item.sellerID, item.sellerBan),
-        encrypt: firstStringValue(item.encrypt),
-        isQrCode: item.isQrCode === true || item.isScanInv === true,
-        isBuyerType: item.isBuyerType === true || item.isBuyerType === "Y",
-        ...invoiceCarrier(item),
-      };
-    });
+  ];
+  // 沒有任何其他清單時，才採信平台回覆的空期。
+  if (
+    isExplicitlyEmptyInvoiceList(payload) &&
+    findArrays(payload, keys).length === 0
+  )
+    return [];
+  const rows = invoiceRows(payload, "發票清單", keys);
+  return rows.map((item, index) => {
+    const invoiceDate = parseV2InvoiceDate(
+      item.invDate ?? item.invoiceDate ?? item.date,
+    );
+    if (!invoiceDate.iso)
+      throw new Error("發票清單查詢回應格式異常，缺少發票日期。");
+    return {
+      id:
+        firstStringValue(item.invNum, item.invoiceNumber, item.id) ||
+        `v2-${index}`,
+      invNum: firstStringValue(item.invNum, item.invoiceNumber),
+      invDate: invoiceDate.iso,
+      invoiceDate: invoiceDate.normalized,
+      detailInvDate: invoiceDate.apiDate,
+      sellerName:
+        firstStringValue(item.sellerName, item.seller, item.sellerNameE) ||
+        "未知商店",
+      amount: parseNumericValue(item.amount, item.total, item.totalAmount),
+      randomNumber: firstStringValue(item.randomNumber),
+      invPeriod: firstStringValue(item.invPeriod, item.invTerm),
+      sellerID: firstStringValue(item.sellerID, item.sellerBan),
+      encrypt: firstStringValue(item.encrypt),
+      isQrCode: item.isQrCode === true || item.isScanInv === true,
+      isBuyerType: item.isBuyerType === true || item.isBuyerType === "Y",
+      ...invoiceCarrier(item),
+    };
+  });
 }
 
 /**
@@ -495,7 +508,7 @@ function formatTaipeiApiDate(date: Date) {
 }
 
 function getV2DetailItems(payload: unknown) {
-  const rows = findArray(payload, [
+  const rows = invoiceRows(payload, "發票明細", [
     "details",
     "items",
     "itemList",
@@ -504,34 +517,67 @@ function getV2DetailItems(payload: unknown) {
     "data",
     "list",
   ]);
-  return rows
-    .filter((item): item is Record<string, unknown> =>
-      Boolean(item && typeof item === "object"),
+  if (
+    rows.some(
+      (item) =>
+        item.amount == null &&
+        item.subtotal == null &&
+        item.description == null &&
+        item.itemName == null &&
+        item.name == null,
     )
-    .map((item, index) => ({
-      id: firstStringValue(item.rowNum, item.id) || String(index),
-      amount: firstStringValue(item.amount, item.subtotal),
-      description:
-        firstStringValue(item.description, item.itemName, item.name) ||
-        "未命名品項",
-      quantity: firstStringValue(item.quantity, item.qty),
-      unitPrice: firstStringValue(item.unitPrice, item.price),
-    }));
+  )
+    throw new Error("發票明細查詢回應格式異常，缺少品項資料。");
+  return rows.map((item, index) => ({
+    id: firstStringValue(item.rowNum, item.id) || String(index),
+    amount: firstStringValue(item.amount, item.subtotal),
+    description:
+      firstStringValue(item.description, item.itemName, item.name) ||
+      "未命名品項",
+    quantity: firstStringValue(item.quantity, item.qty),
+    unitPrice: firstStringValue(item.unitPrice, item.price),
+  }));
 }
 
-function findArray(value: unknown, keys: string[], depth = 0): unknown[] {
-  if (depth > 5 || value == null) return [];
-  if (Array.isArray(value)) return value;
-  if (typeof value !== "object") return [];
+/** 平台回覆成功（代碼 200）且 details 明確為 null 時，視為該期沒有發票。 */
+function isExplicitlyEmptyInvoiceList(payload: unknown) {
+  const carrier = (payload as { carrierQueryList?: unknown } | null)
+    ?.carrierQueryList as { code?: unknown; details?: unknown } | null;
+  return String(carrier?.code) === "200" && carrier?.details === null;
+}
+
+function invoiceRows(body: unknown, stage: string, keys: string[]) {
+  const candidates = findArrays(body, keys);
+  if (candidates.length > 1 && candidates.some((rows) => rows.length > 0))
+    throw new Error(`${stage}查詢回應格式異常，包含多個候選陣列。`);
+  const rows = candidates[0];
+  if (!rows)
+    throw new Error(
+      `${stage}查詢回應格式異常，找不到${stage}陣列${platformReason(body)}。`,
+    );
+  if (
+    !rows.every(
+      (row): row is Record<string, unknown> =>
+        row !== null && typeof row === "object" && !Array.isArray(row),
+    )
+  ) {
+    throw new Error(`${stage}查詢回應格式異常，包含無效資料。`);
+  }
+  return rows;
+}
+
+function findArrays(value: unknown, keys: string[], depth = 0): unknown[][] {
+  if (depth > 5 || value == null || typeof value !== "object") return [];
+  if (Array.isArray(value)) return [value];
   const record = value as Record<string, unknown>;
-  for (const key of keys) {
-    if (Array.isArray(record[key])) return record[key] as unknown[];
+  const arrays: unknown[][] = [];
+  for (const key of [...keys, "payload"]) {
+    const child = record[key];
+    if (Array.isArray(child)) arrays.push(child);
+    else if (child && typeof child === "object")
+      arrays.push(...findArrays(child, keys, depth + 1));
   }
-  for (const child of Object.values(record)) {
-    const found = findArray(child, keys, depth + 1);
-    if (found.length) return found;
-  }
-  return [];
+  return arrays;
 }
 
 function firstStringValue(...values: unknown[]) {

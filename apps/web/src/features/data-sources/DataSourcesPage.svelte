@@ -15,6 +15,7 @@
     getActionableSyncJobs,
     getConfiguredSyncJobs,
     getHealthySyncJobs,
+    getPausedSyncJobs,
     getPendingSyncJobs,
   } from "@/data/connectors/sync-status";
   import type { ConnectorId } from "@/data/connectors/types";
@@ -62,6 +63,7 @@
   const syncJobRows = $derived($jobs.data ?? []);
   const needsAction = $derived(getActionableSyncJobs(syncJobRows).length);
   const pendingSources = $derived(getPendingSyncJobs(syncJobRows).length);
+  const pausedSources = $derived(getPausedSyncJobs(syncJobRows).length);
   const configuredSources = $derived(getConfiguredSyncJobs(syncJobRows));
   const healthySources = $derived(getHealthySyncJobs(syncJobRows));
   const latestSuccessAt = $derived(
@@ -133,7 +135,9 @@
       {:else if configuredSources.length === 0}
         尚未設定
       {:else}
-        {healthySources.length} / {configuredSources.length} 已設定來源正常
+        {healthySources.length} / {configuredSources.length} 已設定來源正常{pausedSources
+          ? `，${pausedSources} 個已暫停`
+          : ""}
       {/if}
     </p>
     <p class="mt-1 text-sm text-muted-foreground">
@@ -143,6 +147,8 @@
         查看來源的錯誤說明，重試同步或完成必要的驗證。
       {:else if pendingSources}
         這些來源尚未完成第一次同步，完成後才會列入正常來源。
+      {:else if pausedSources}
+        銀行改版而無法自動登入的來源已暫停，資料不會更新；其他來源都能正常同步。
       {:else if configuredSources.length}
         所有已設定連接器都能正常同步。
       {:else if syncJobsState === "ready"}

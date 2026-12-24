@@ -37,7 +37,10 @@
     SyncTarget,
   } from "@/data/connectors/types";
   import { formatDateTime } from "@/shared/format/financial";
-  import { getSyncWarning } from "@/data/connectors/sync-status";
+  import {
+    getSyncWarning,
+    isConnectorLoginPaused,
+  } from "@/data/connectors/sync-status";
   import {
     browserCaptchaFailure,
     isManualCaptchaRequired,
@@ -120,6 +123,7 @@
     if (connectorId === "tdcc" && tdccSyncPolling === null)
       startTdccSyncPolling();
   });
+  const loginPaused = $derived(isConnectorLoginPaused(connectorId));
   const browserBank = $derived(
     connectorId === "sinopac" ||
       connectorId === "taishin" ||
@@ -933,6 +937,8 @@
         >
       {:else if connectorId === "ctbc"}
         <CtbcWebImport {api} {demoMode} />
+      {:else if loginPaused}
+        <span class="text-sm text-muted-foreground">已暫停同步</span>
       {:else if browserBank}
         {#if browserBankSessionAvailable}
           <Button
@@ -1171,38 +1177,49 @@
           </p>{/if}
       </section>
     {/if}
-    <BrowserBankConnectionHelp
-      bankName={connectorId === "nextbank"
-        ? "將來"
-        : connectorId === "taishin"
-          ? "台新"
-          : connectorId === "obank"
-            ? "王道"
-            : connectorId === "hncb"
-              ? "華南"
-              : connectorId === "firstbank"
-                ? "第一銀行"
-                : connectorId === "kgibank"
-                  ? "凱基"
-                  : connectorId === "megabank"
-                    ? "兆豐"
-                    : connectorId === "rakuten"
-                      ? "樂天"
-                      : "永豐"}
-      bind:captcha={bankCaptcha}
-      captchaImage={bankCaptchaImage}
-      digitCount={bankCaptchaDigitCount}
-      captchaKind={bankCaptchaKind}
-      preparing={$prepareBrowserBank.isPending}
-      verifying={$verifyBrowserBank.isPending}
-      syncing={$sync.isPending}
-      expiresIn={connectorId === "nextbank" ? bankCaptchaSeconds : undefined}
-      onVerify={() => {
-        error = "";
-        $verifyBrowserBank.mutate();
-      }}
-      onRefresh={() => $prepareBrowserBank.mutate()}
-    />
+    {#if loginPaused}
+      <p
+        role="note"
+        class="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+      >
+        華南網銀登入已改為人機驗證，無法自動登入，並非帳密錯誤，因此已暫停同步。{job?.lastSuccessAt
+          ? `最近一次成功同步是 ${formatDateTime(job.lastSuccessAt)}，之後的餘額與帳單不會更新。`
+          : ""}最新資料請用華南官方 App 查看。
+      </p>
+    {:else}
+      <BrowserBankConnectionHelp
+        bankName={connectorId === "nextbank"
+          ? "將來"
+          : connectorId === "taishin"
+            ? "台新"
+            : connectorId === "obank"
+              ? "王道"
+              : connectorId === "hncb"
+                ? "華南"
+                : connectorId === "firstbank"
+                  ? "第一銀行"
+                  : connectorId === "kgibank"
+                    ? "凱基"
+                    : connectorId === "megabank"
+                      ? "兆豐"
+                      : connectorId === "rakuten"
+                        ? "樂天"
+                        : "永豐"}
+        bind:captcha={bankCaptcha}
+        captchaImage={bankCaptchaImage}
+        digitCount={bankCaptchaDigitCount}
+        captchaKind={bankCaptchaKind}
+        preparing={$prepareBrowserBank.isPending}
+        verifying={$verifyBrowserBank.isPending}
+        syncing={$sync.isPending}
+        expiresIn={connectorId === "nextbank" ? bankCaptchaSeconds : undefined}
+        onVerify={() => {
+          error = "";
+          $verifyBrowserBank.mutate();
+        }}
+        onRefresh={() => $prepareBrowserBank.mutate()}
+      />
+    {/if}
   {/if}
   <div
     class={`mt-3 rounded-xl border border-ink/10 bg-paper p-3 text-sm ${(connectorId === "tdcc" && !tdccConnectionReady && !job?.running) || (connectorId === "cathaybk" && !cathayConnectionReady && cathayVerificationStep !== "complete") ? "hidden" : ""}`}
@@ -1213,16 +1230,18 @@
           <span class="font-semibold text-ink">
             自動同步：{connectorId === "ctbc"
               ? "不支援"
-              : job?.enabled
-                ? "開"
-                : "關"}
+              : loginPaused
+                ? "已暫停"
+                : job?.enabled
+                  ? "開"
+                  : "關"}
           </span>
-          {#if browserBank && connectorId !== "nextbank"}<span
+          {#if browserBank && !loginPaused && connectorId !== "nextbank"}<span
               >登入：{browserBankSessionAvailable
                 ? "session 可自動續用"
                 : "下次同步會自動驗證"}</span
             >{/if}
-          {#if job && connectorId !== "nextbank"}<span
+          {#if job && !loginPaused && connectorId !== "nextbank"}<span
               >狀態：{job.phase === "stalled"
                 ? "同步停滯，可重試"
                 : job.running
@@ -1262,7 +1281,7 @@
           </p>
         {/if}
       </div>
-      {#if job && connectorId !== "ctbc"}<Button
+      {#if job && connectorId !== "ctbc" && !loginPaused}<Button
           size="sm"
           variant="outline"
           disabled={demoMode || $updateJob.isPending}
@@ -1472,7 +1491,9 @@
             ? tdccConnectionReady
               ? "重新填寫任一欄位會清除舊的登入狀態並重新驗證。"
               : "按下後會先登入集保；只有集保要求裝置驗證時才會寄信。"
-            : "儲存完成後，再使用上方的同步按鈕測試連線。"}
+            : loginPaused
+              ? "目前已暫停同步，儲存後不會連線。"
+              : "儲存完成後，再使用上方的同步按鈕測試連線。"}
         </p>
         {#if connectorId === "tdcc"}
           <Button
@@ -1784,25 +1805,26 @@
     >
       {error}
     </p>{/if}
-  <p class="mt-3 text-sm text-ink/50">
-    {connectorId === "nextbank"
-      ? "將來銀行同步會嘗試辨識圖形驗證碼；需要時使用手動驗證。每次查詢後登出，投資持倉尚未接入。"
-      : connectorId === "sinopac"
-        ? "永豐 session 失效時會由 Gemma 4 自動辨識並登入，連續三次失敗後才需人工驗證。"
-        : connectorId === "obank"
-          ? "王道手動與排程同步都會在必要時接管其他登入中的裝置；同步會直接使用 App API，並由 Gemma 4 自動辨識四位英數驗證碼。"
-          : connectorId === "firstbank"
-            ? "第一銀行網銀 session 失效時會自動辨識圖形驗證碼並登入；也可改用人工輸入。"
-            : connectorId === "kgibank"
-              ? "凱基每次同步都會自動辨識 6 位數圖形驗證碼，連續失敗後可改用人工輸入。同一帳號僅允許單一登入，同步會登出行動銀行 App；同步完成後會自動登出網銀。"
-              : connectorId === "tdcc"
-                ? "排程同步不會在背景寄送驗證碼；登入失效時會標記為需要重新驗證。"
-                : connectorId === "cathaybk"
-                  ? "首次驗證會加入信任裝置；信任失效時需在手動同步中重新取得驗證碼。"
-                  : connectorId === "megabank"
-                    ? "兆豐同步直接使用 App API，以一般帳密登入並辨識五位數圖形驗證碼；也可改用人工輸入。"
-                    : connectorId === "rakuten"
-                      ? "樂天網銀驗證碼會先以 Workers AI 自動辨識，失敗時改由人工輸入；每次同步都重新登入，結束時登出，不保留 session。"
-                      : "輸入完帳號密碼後，請先按「儲存設定」，再按「同步」。"}
-  </p>
+  {#if !loginPaused}
+    <p class="mt-3 text-sm text-ink/50">
+      {connectorId === "nextbank"
+        ? "將來銀行同步會嘗試辨識圖形驗證碼；需要時使用手動驗證。每次查詢後登出，投資持倉尚未接入。"
+        : connectorId === "sinopac"
+          ? "永豐 session 失效時會由 Gemma 4 自動辨識並登入，連續三次失敗後才需人工驗證。"
+          : connectorId === "obank"
+            ? "王道手動與排程同步都會在必要時接管其他登入中的裝置；同步會直接使用 App API，並由 Gemma 4 自動辨識四位英數驗證碼。"
+            : connectorId === "firstbank"
+              ? "第一銀行網銀 session 失效時會自動辨識圖形驗證碼並登入；也可改用人工輸入。"
+              : connectorId === "kgibank"
+                ? "凱基每次同步都會自動辨識 6 位數圖形驗證碼，連續失敗後可改用人工輸入。同一帳號僅允許單一登入，同步會登出行動銀行 App；同步完成後會自動登出網銀。"
+                : connectorId === "tdcc"
+                  ? "排程同步不會在背景寄送驗證碼；登入失效時會標記為需要重新驗證。"
+                  : connectorId === "cathaybk"
+                    ? "首次驗證會加入信任裝置；信任失效時需在手動同步中重新取得驗證碼。"
+                    : connectorId === "megabank"
+                      ? "兆豐同步直接使用 App API，以一般帳密登入並辨識五位數圖形驗證碼；也可改用人工輸入。"
+                      : connectorId === "rakuten"
+                        ? "樂天網銀驗證碼會先以 Workers AI 自動辨識，失敗時改由人工輸入；每次同步都重新登入，結束時登出，不保留 session。"
+                        : "輸入完帳號密碼後，請先按「儲存設定」，再按「同步」。"}
+    </p>{/if}
 </Card>

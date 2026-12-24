@@ -13,6 +13,7 @@
   import {
     getSyncSourceStatus,
     getSyncSourceStatusLabel,
+    isConnectorLoginPaused,
   } from "@/data/connectors/sync-status";
   import { formatDateTime } from "@/shared/format/financial";
   let {
@@ -48,6 +49,15 @@
   );
   const sourceStatus = $derived(
     getSyncSourceStatus(job, $settings.data?.configured ?? job?.configured),
+  );
+  // 暫停登入的來源沒有新資料，不標示為「正常」。
+  const healthy = $derived(
+    sourceStatus === "healthy" && !isConnectorLoginPaused(id),
+  );
+  const statusLabel = $derived(
+    sourceStatus !== "unconfigured" && isConnectorLoginPaused(id)
+      ? "已暫停"
+      : getSyncSourceStatusLabel(sourceStatus),
   );
   const needsAction = $derived(sourceStatus === "needs_action");
   const weekdays = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
@@ -91,17 +101,14 @@
         {sourceStatus === "unconfigured"
           ? "尚未設定"
           : job?.lastSuccessAt
-            ? `${sourceStatus === "healthy" ? "最近同步" : "上次成功"} ${formatDateTime(job.lastSuccessAt)}`
+            ? `${healthy ? "最近同步" : "上次成功"} ${formatDateTime(job.lastSuccessAt)}`
             : "尚未成功同步"}
       </span>
     </span>
     <Badge
       class="shrink-0 whitespace-nowrap text-sm"
-      variant={needsAction
-        ? "destructive"
-        : sourceStatus === "healthy"
-          ? "success"
-          : "secondary"}>{getSyncSourceStatusLabel(sourceStatus)}</Badge
+      variant={needsAction ? "destructive" : healthy ? "success" : "secondary"}
+      >{statusLabel}</Badge
     >
     {#if compactCard}<span
         aria-hidden="true"
@@ -128,9 +135,9 @@
           class="shrink-0 whitespace-nowrap text-sm"
           variant={needsAction
             ? "destructive"
-            : sourceStatus === "healthy"
+            : healthy
               ? "success"
-              : "secondary"}>{getSyncSourceStatusLabel(sourceStatus)}</Badge
+              : "secondary"}>{statusLabel}</Badge
         >
       </div>
       <div

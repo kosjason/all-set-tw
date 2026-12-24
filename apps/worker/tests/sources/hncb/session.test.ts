@@ -174,6 +174,7 @@ function page(options?: {
           "waiting for function failed: timeout 15000ms exceeded",
         );
       }
+      return { jsonValue: async () => "ready" };
     }),
     waitForNavigation: vi.fn().mockImplementation(async () => {
       currentUrl = PERSONAL_JSP;

@@ -78,6 +78,16 @@ export class HncbConnectionError extends Error {
   }
 }
 
+/** 登入頁要求人機驗證，自動登入無法完成；重試或人工輸入圖形驗證碼都沒有幫助。 */
+export class HncbHumanVerificationError extends HncbConnectionError {
+  constructor() {
+    super(
+      "華南網銀登入已改為人機驗證，無法自動登入，並非帳密錯誤。除非銀行調整，之後無法再同步。",
+    );
+    this.name = "HncbHumanVerificationError";
+  }
+}
+
 class HncbCaptchaUnavailableError extends HncbConnectionError {
   constructor(message: string) {
     super(message);
@@ -535,14 +545,28 @@ async function openLoginAndFill(page: Page, config: HncbConfig) {
 }
 
 async function waitForHncbLoginReady(page: Page, timeoutMs: number) {
-  await withActionTimeout(
-    page.waitForFunction(
-      () =>
-        typeof (window as unknown as { doSubmit?: () => void }).doSubmit ===
-          "function" && Boolean(document.getElementById("USERIDTEXT")),
-      { timeout: timeoutMs },
-    ),
+  const handle = await withActionTimeout(
+    page.waitForFunction(readHncbLoginState, { timeout: timeoutMs }),
     timeoutMs + 1_000,
+  );
+  const state = await withActionTimeout<string | false>(handle.jsonValue());
+  // 在填入帳密前停止；人機驗證是銀行用來阻擋自動登入的機制，不嘗試通過或繞過。
+  if (state === "human_verification") throw new HncbHumanVerificationError();
+}
+
+/** 在頁面內執行，不可引用外部變數。 */
+export function readHncbLoginState() {
+  if (document.readyState === "loading") return false;
+  // 沒有圖形驗證碼就無法完成登入，不可先填入帳密。
+  if (!document.querySelector('#code_Cap, img[src*="CaptchaImage"]'))
+    return document.querySelector(".cf-turnstile")
+      ? ("human_verification" as const)
+      : false;
+  return (
+    typeof (window as unknown as { doSubmit?: () => void }).doSubmit ===
+      "function" &&
+    Boolean(document.getElementById("USERIDTEXT")) &&
+    ("ready" as const)
   );
 }
 

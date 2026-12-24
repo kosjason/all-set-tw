@@ -11,7 +11,7 @@
 - Tables：42
 - Explicit indexes：47
 - Other objects：0
-- Migrations：72
+- Migrations：73
 
 ## Tables
 
@@ -2257,6 +2257,7 @@ Migration 是 schema 演進的 source of truth；若要了解某欄位的變更�
 - [`0074_cash_expenses.sql`](../apps/worker/migrations/0074_cash_expenses.sql)
 - [`0075_merchant_paid_in_cash.sql`](../apps/worker/migrations/0075_merchant_paid_in_cash.sql)
 - [`0076_investment_performance.sql`](../apps/worker/migrations/0076_investment_performance.sql)
+- [`0077_hncb_disable_schedule.sql`](../apps/worker/migrations/0077_hncb_disable_schedule.sql)
 
 ## 程式碼導覽
 
